@@ -1,0 +1,18 @@
+# ライブラリ (start.bat が自動で入れます)
+node_modules/
+
+# 自分の設定・データ (APIキーなどが入るので絶対にアップしない)
+config.json
+usage.json
+remote-sessions.json
+window-state.json
+modded-cache.json
+auth-cache/
+instances/
+skins/
+
+# Minecraft本体から作るファイル (配布しない)
+textures.zip
+
+# 設計図フォルダの自動インポート用ファイル
+blueprints/.*
