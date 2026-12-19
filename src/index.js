@@ -518,6 +518,32 @@ const safe = fn => { try { return fn() } catch (_) { return null } }
 // サーバーのログと状態を画面へ
 servers.on('log', d => io.emit('srv:log', d))
 servers.on('state', d => io.emit('srv:state', d))
+// オフラインモード (online-mode=false) だと、全員が初期スキンになってしまう。
+// サーバーに FabricTailor が入っていれば、人が初めて入ったときに、その人の本当のスキン (Mojangに登録してあるもの) を付ける。
+// FabricTailor はスキンをワールドのプレイヤーデータに保存するので、1人1回だけでよい。
+const fs = require('fs')
+const skinDone = i => { inst.ensureFolder(i); return path.join(i.dataFolder, 'skins-applied.json') }
+servers.on('join', ({ inst: i, name }) => {
+  try {
+    if (i.autoPlayerSkins === false || servers.onlineMode(i) || !servers.hasMod(i, /fabric-?tailor/i)) return
+    const a = inst.active()
+    const botNames = ((a && a.id === i.id ? config.bots : i.bots) || []).map(b => String(b.username).toLowerCase())
+    if (botNames.includes(name.toLowerCase())) return // ボットは自分のスキンを自分で付ける
+    let done = {}
+    try { done = JSON.parse(fs.readFileSync(skinDone(i), 'utf8')) } catch (_) {}
+    if (done[name.toLowerCase()]) return
+    // 入った直後はまだ準備中のことがあるので、少し待ってから
+    setTimeout(() => {
+      try {
+        servers.send(i, `execute as ${name} run skin set player ${name}`)
+        done[name.toLowerCase()] = Date.now()
+        fs.writeFileSync(skinDone(i), JSON.stringify(done, null, 1))
+        io.emit('app:notice', { type: 'info', msg: `${name} さんに本当のスキンを付けました (FabricTailor)` })
+      } catch (_) {}
+    }, 3000)
+  } catch (_) {}
+})
+
 // サーバーの起動が終わったら、そのインスタンスのボットを自動でつなぐ
 servers.on('ready', i => {
   const a = inst.active()

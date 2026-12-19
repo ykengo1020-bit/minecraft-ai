@@ -85,7 +85,7 @@ class Instances {
       id: inst.id, name: inst.name, color: inst.color, loader: inst.loader || 'vanilla',
       version: s.version || '1.20.1', host: s.host, port: s.port, serverFolder: inst.serverFolder || '', dataFolder: inst.dataFolder || '',
       modsFolder: path.join(this.modsBase(inst) || '', 'mods'),
-      serverMemory: inst.serverMemory || '4G', javaPath: inst.javaPath || '', autoConnectBots: inst.autoConnectBots !== false,
+      serverMemory: inst.serverMemory || '4G', javaPath: inst.javaPath || '', autoConnectBots: inst.autoConnectBots !== false, autoPlayerSkins: inst.autoPlayerSkins !== false,
       bots: (inst.bots || []).map(b => b.username), groups: (inst.groups || []).length,
       ai: inst.ai ? `${inst.ai.provider}${inst.ai.model ? ' · ' + inst.ai.model : ''}` : '',
       createdAt: inst.createdAt, lastUsed: inst.lastUsed, active: !!active
@@ -148,6 +148,7 @@ class Instances {
     if (d.serverMemory !== undefined) { const m = String(d.serverMemory).trim().toUpperCase(); if (!/^\d+[GM]$/.test(m)) throw new Error('メモリは 4G や 6144M のように入れてください'); inst.serverMemory = m }
     if (d.javaPath !== undefined) inst.javaPath = String(d.javaPath || '').trim()
     if (d.autoConnectBots !== undefined) inst.autoConnectBots = !!d.autoConnectBots
+    if (d.autoPlayerSkins !== undefined) inst.autoPlayerSkins = !!d.autoPlayerSkins
     inst.server = inst.server || {}
     if (d.version) inst.server.version = String(d.version)
     if (d.host !== undefined) inst.server.host = String(d.host).trim() || 'localhost'

@@ -495,6 +495,7 @@ function renderSrvTab() {
     f.serverMemory.value = i.serverMemory || '4G'
     f.javaPath.value = i.javaPath || ''
     f.autoConnectBots.checked = i.autoConnectBots !== false
+    f.autoPlayerSkins.checked = i.autoPlayerSkins !== false
   }
 }
 
@@ -545,7 +546,7 @@ $('#srvPropsForm').addEventListener('submit', ev => {
 $('#srvRunForm').addEventListener('submit', ev => {
   ev.preventDefault()
   const f = ev.target
-  socket.emit('inst:update', { id: instSel, serverMemory: f.serverMemory.value, javaPath: f.javaPath.value, autoConnectBots: f.autoConnectBots.checked }, r => r.ok ? toast('保存しました') : toast(r.error, 'error'))
+  socket.emit('inst:update', { id: instSel, serverMemory: f.serverMemory.value, javaPath: f.javaPath.value, autoConnectBots: f.autoConnectBots.checked, autoPlayerSkins: f.autoPlayerSkins.checked }, r => r.ok ? toast('保存しました') : toast(r.error, 'error'))
 })
 $('#srvCmdForm').addEventListener('submit', ev => {
   ev.preventDefault()

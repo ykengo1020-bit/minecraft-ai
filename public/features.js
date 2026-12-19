@@ -46,6 +46,7 @@ const FEATURES = [
   { cat: 'ai', icon: 'info', title: '残りの使用量', desc: 'AIの今日の残りの回数・トークンを、左のメニューの下に表示します。', page: 'home' },
   // 見た目とアプリ
   { cat: 'look', icon: 'shirt', title: 'ボットのスキン', desc: 'ボットに好きなスキンを付けられます (FabricTailor を使うサーバー)。', page: 'bots' },
+  { cat: 'look', icon: 'users', title: '入った人に本当のスキン', desc: 'オンラインモードがオフのサーバーでも、アプリから起動したサーバーなら、入った人に本当のスキンを自動で付けます (FabricTailor が必要)。', page: 'instances', itab: 'server' },
   { cat: 'look', icon: 'monitor', title: 'デスクトップアプリ', desc: 'ふつうのアプリのように、専用のウィンドウで開きます。デスクトップとスタートメニューにショートカットがあります。', page: 'settings' },
   { cat: 'look', icon: 'wifi', title: 'スマホから操作', desc: '同じWi-Fiのスマホやほかのパソコンから、秘密のコードを入れて、設定の変更やサーバーの起動など全部できます。', page: 'remote' },
   { cat: 'look', icon: 'list', title: '機能一覧', desc: 'このページです。できることをさがして、その画面に移れます。', page: 'features' }

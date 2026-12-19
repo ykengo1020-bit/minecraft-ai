@@ -65,6 +65,14 @@ Minecraft Java版の世界に **AIのプレイヤー (ボット)** を参加さ�
 
 同じWi-Fiの中からだけつながります (家の外のネットからはつながりません)。はじめてオンにしたときに Windows のファイアウォールが聞いてきたら、「プライベート ネットワーク」を許可してください。
 
+## スキンについて (オンラインモードがオフのとき)
+
+`online-mode=false` のサーバーでは、ふつうは全員が初期スキンになってしまいます。サーバーに [FabricTailor](https://modrinth.com/mod/fabrictailor) (Fabric用) を入れておくと、次のようになります。
+
+- **ボット**: アプリで設定したスキンを、ボットが自分で付けます
+- **人**: アプリからサーバーを起動していれば、初めて入ったときに、その人の本当のスキンを自動で付けます (インスタンスの「サーバー」タブでオン/オフできます)
+- アプリを使わずにサーバーを起動したときは、各自がゲーム内で `/skin set player 自分の名前` を1回だけ入力してください
+
 ## 自分のデータについて
 
 APIキーなどの設定は `config.json` に保存されます。このファイルや、インスタンス・スキンなどのフォルダは `.gitignore` に入っているので、GitHubにはアップされません。
@@ -72,5 +80,9 @@ APIキーなどの設定は `config.json` に保存されます。このファ�
 ## 使っているもの
 
 [mineflayer](https://github.com/PrismarineJS/mineflayer)、Electron、Express、Socket.IO、[QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) など
+
+## ライセンス
+
+[MIT License](LICENSE) です。自由に使ったり、改造したり、配ったりできます (著作権の表示は残してください)。
 
 Minecraft は Mojang Studios の商標です。このツールは Mojang・Microsoft とは関係ありません。

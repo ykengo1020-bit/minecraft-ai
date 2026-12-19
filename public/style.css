@@ -887,3 +887,5 @@ body.app-mode .modal { top: 38px; }
   .slot { width: auto; height: auto; min-width: 0; aspect-ratio: 1; }
   .bot-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+.srv-hint { margin: -4px 0 0 26px; line-height: 1.6; }

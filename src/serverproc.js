@@ -139,7 +139,7 @@ class ServerManager extends EventEmitter {
     let changed = false
     if (st.status === 'starting' && /\]: Done \(|For help, type "help"/.test(line)) { st.status = 'running'; changed = true; this.emit('ready', inst) }
     let m = line.match(/\]: (\w{1,16}) joined the game/)
-    if (m) { st.players.add(m[1]); changed = true }
+    if (m) { st.players.add(m[1]); changed = true; this.emit('join', { inst, name: m[1] }) }
     m = line.match(/\]: (\w{1,16}) left the game/)
     if (m) { st.players.delete(m[1]); changed = true }
     // Forge の run.bat は止まったあと「続行するには何かキーを押してください」で待つ
@@ -185,6 +185,13 @@ class ServerManager extends EventEmitter {
   }
 
   emitState(inst) { this.emit('state', { ...this.state(inst), lines: undefined }) }
+
+  onlineMode(inst) {
+    try { return !/^online-mode=false\s*$/m.test(fs.readFileSync(path.join(this.folderOf(inst), 'server.properties'), 'utf8')) } catch (_) { return true }
+  }
+  hasMod(inst, re) {
+    try { return fs.readdirSync(path.join(this.folderOf(inst), 'mods')).some(f => re.test(f) && f.endsWith('.jar')) } catch (_) { return false }
+  }
 
   // ---------- server.properties ----------
   readProps(inst) {
