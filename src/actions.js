@@ -1,5 +1,5 @@
 // ボットができる行動(スキル)
-const { goals } = require('mineflayer-pathfinder')
+const { goals, Movements } = require('mineflayer-pathfinder')
 const { Vec3 } = require('vec3')
 const blueprints = require('./blueprints')
 const placement = require('./placement')
@@ -25,6 +25,7 @@ const ACTION_DOCS = [
   { type: 'build', args: '{"name":"設計図の名前"}', desc: '保存されている設計図の建物を目の前に建てる (材料が足りなければ足りない物を教えてくれる)' },
   { type: 'set_goal', args: '{"goal":"鉄のツルハシを作る"}', desc: '何段階も必要な目標を設定して、計画を立てて順番にこなす' },
   { type: 'look', args: '{"player":"名前"}', desc: 'プレイヤーの方を見る' },
+  { type: 'clear', args: '{"x1":0,"y1":64,"z1":0,"x2":5,"y2":68,"z2":5}', desc: '2つの角の座標で囲んだ範囲のブロックを、手で掘って全部壊す (元に戻せない。相手が6つの数字をはっきり言ったときだけ使う)' },
   { type: 'jump', args: '{}', desc: 'ジャンプする' }
 ]
 
@@ -749,6 +750,228 @@ class Actions {
     return `「${bp.name}」をコマンドで建てたよ！ (${list.length}ブロック・コマンド${cmds.length}回)${rate < 90 ? ` ただ、確認したら${100 - rate}%くらい置けていない所がある (ボットから遠い場所は読み込まれていないことがある)` : ''}`
   }
 
+  // 範囲のブロックを全部壊す。ふつうは手で掘る。mode が command のときだけ /fill で消す
+  async do_clear(a) {
+    const v = ['x1', 'y1', 'z1', 'x2', 'y2', 'z2'].map(k => (a[k] === undefined || a[k] === null || String(a[k]).trim() === '') ? NaN : Math.floor(Number(a[k])))
+    if (!v.every(Number.isFinite)) return '座標が足りないよ。使い方: !clear x1 y1 z1 x2 y2 z2'
+    const min = [0, 1, 2].map(i => Math.min(v[i], v[i + 3]))
+    const max = [0, 1, 2].map(i => Math.max(v[i], v[i + 3]))
+    const [dx, dy, dz] = [0, 1, 2].map(i => max[i] - min[i] + 1)
+    const total = dx * dy * dz
+    if (a.mode !== 'command') return await this.clearByHand(min, max, total)
+    // ここからコマンド (/fill は1回 32768 ブロックまでなので分ける)
+    if (total > CLEAR_MAX) return `範囲が広すぎるよ (${total}ブロック)。1回で消せるのは${CLEAR_MAX}ブロックまで`
+
+    const sx = Math.min(dx, 32768)
+    const sz = Math.min(dz, Math.floor(32768 / sx))
+    const sy = Math.min(dy, Math.floor(32768 / (sx * sz)))
+    const cmds = []
+    // 上から順に消す (砂や砂利が落ちてこないように)
+    for (let y2 = max[1]; y2 >= min[1]; y2 -= sy) {
+      const y1 = Math.max(min[1], y2 - sy + 1)
+      for (let x = min[0]; x <= max[0]; x += sx) {
+        for (let z = min[2]; z <= max[2]; z += sz) {
+          cmds.push(`/fill ${x} ${y1} ${z} ${Math.min(max[0], x + sx - 1)} ${y2} ${Math.min(max[2], z + sz - 1)} minecraft:air`)
+        }
+      }
+    }
+
+    const token = this.m.newTask('clear')
+    this.m.log('action', `(${min.join(', ')}) から (${max.join(', ')}) まで ${total}ブロックを消します (コマンド${cmds.length}回)`)
+    for (const cmd of cmds) {
+      if (!this.m.isActive(token) || !this.bot) return null
+      this.bot.chat(cmd)
+      await new Promise(r => setTimeout(r, 50))
+    }
+    await new Promise(r => setTimeout(r, 1000))
+    if (!this.m.isActive(token) || !this.bot) return null
+    this.m.endTask(token)
+
+    // 消えたか、範囲の中の何か所かを見て確かめる
+    const points = n => { const len = max[n] - min[n]; return [...new Set([0, 1, 2, 3].map(i => min[n] + Math.round(len * i / 3)))] }
+    let seen = 0, left = 0
+    for (const x of points(0)) for (const y of points(1)) for (const z of points(2)) {
+      const b = this.bot.blockAt(new Vec3(x, y, z))
+      if (!b) continue
+      seen++
+      if (!/^(air|cave_air|void_air)$/.test(b.name)) left++
+    }
+    if (!seen) return 'コマンドは送ったけど、範囲が遠くて確認できないよ。近くに行ってもう一度試してね'
+    if (left) return 'コマンドを送ったけど、まだブロックが残っているよ (ボットのOP権限、距離、流れ込む水などを確認してね)'
+    return `${total}ブロックの範囲を空にしたよ！`
+  }
+
+  // 範囲を手で掘る: 上の段から順に、近いブロックから。範囲の外のブロックは壊さない・置かない
+  async clearByHand(min, max, total) {
+    if (total > CLEAR_HAND_MAX) return `範囲が広すぎるよ (${total}マス)。手で掘るのは1回${CLEAR_HAND_MAX}マスまで。分けて頼んでね`
+    const bot = this.bot
+    const inside = p => p.x >= min[0] && p.x <= max[0] && p.y >= min[1] && p.y <= max[1] && p.z >= min[2] && p.z <= max[2]
+    const isLiquid = b => /^(water|lava|bubble_column)$/.test(b.name)
+    const isAir = b => /^(air|cave_air|void_air)$/.test(b.name)
+    const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+    const nearLava = p => SIDES.some(d => (bot.blockAt(p.offset(...d)) || {}).name === 'lava')
+
+    const token = this.m.newTask('clear')
+    const active = () => this.m.isActive(token) && this.bot === bot
+    const before = bot.pathfinder.movements
+    const moves = new Movements(bot)
+    moves.exclusionAreasBreak.push(b => (b.position && inside(b.position) ? 0 : 100))
+    moves.exclusionAreasPlace.push(b => (b.position && inside(b.position) ? 0 : 100))
+    bot.pathfinder.setMovements(moves)
+    const go = (goal, ms = 30000) => withTimeout(bot.pathfinder.goto(goal), ms, '移動に時間がかかりすぎた')
+      // 道がないのに「着いた」ことになる場合があるので、本当に着いたか確かめる
+      .then(() => { if (active() && !goal.isEnd(bot.entity.position.floored())) throw new Error('たどり着けなかった') })
+      .catch(e => { if (active()) try { bot.pathfinder.setGoal(null) } catch (_) {} ; throw e })
+
+    let dug = 0, failsInRow = 0, blocked = false
+    const skipped = new Map() // "x,y,z" -> 理由
+    const tried = new Map()
+    const key = p => `${p.x},${p.y},${p.z}`
+    const skip = (p, why) => skipped.set(key(p), why)
+
+    try {
+      // まず範囲の近くへ行く (遠いとブロックが読み込まれていない)
+      const c = [0, 1, 2].map(i => Math.max(min[i], Math.min(max[i], Math.floor(bot.entity.position.toArray()[i]))))
+      const start = new goals.GoalNear(c[0], c[1], c[2], 3)
+      try { await go(start, 120000) } catch (e) {
+        if (!active()) return null
+        // 穴の中などで行けないときは、ふだんの移動 (足場を置く・掘って進む) で向かう
+        this.m.log('action', 'そのままでは行けないので、足場を置いたり掘ったりして向かいます')
+        if (before) bot.pathfinder.setMovements(before)
+        try { await go(start, 120000) } catch (e2) { if (!active()) return null }
+        bot.pathfinder.setMovements(moves)
+      }
+      this.m.log('action', `(${min.join(', ')}) から (${max.join(', ')}) までを手で掘ります`)
+
+      // 足場に置いたブロックや落ちてきた砂が残ることがあるので、最大3周する
+      for (let pass = 0; pass < 3 && !blocked; pass++) {
+        const dugBefore = dug
+        for (let y = max[1]; y >= min[1] && !blocked; y--) {
+          while (active() && !blocked) {
+            const me = bot.entity.position
+            const feet = me.floored()
+            let best = null, bestScore = Infinity
+            for (let x = min[0]; x <= max[0]; x++) for (let z = min[2]; z <= max[2]; z++) {
+              const p = new Vec3(x, y, z)
+              if (skipped.has(key(p))) continue
+              const b = bot.blockAt(p)
+              if (b && (isAir(b) || isLiquid(b))) continue
+              // 自分の足元は最後にする
+              const under = x === feet.x && z === feet.z && y < me.y ? 1000 : 0
+              const score = me.distanceTo(p.offset(0.5, 0.5, 0.5)) + under
+              if (score < bestScore) { bestScore = score; best = p }
+            }
+            if (!best) break
+            const result = await this.digOne(best, { go, active, nearLava })
+            if (!active()) return null
+            if (result === 'ok') {
+              dug++
+              failsInRow = 0
+              if (dug % 16 === 0) this.m.log('action', `${dug}ブロック掘りました`)
+              if (dug % 32 === 0) await this.pickUpDrops(min, max, go, active)
+            } else if (result === 'refused') {
+              if (++failsInRow >= 4) blocked = true
+              const n = (tried.get(key(best)) || 0) + 1
+              tried.set(key(best), n)
+              if (n >= 2) skip(best, '掘っても元に戻る')
+            } else if (result !== 'gone') skip(best, result)
+          }
+          if (!active()) return null
+        }
+        if (dug === dugBefore) break
+        // 掘り進んだら届くようになった所があるかもしれないので、届かなかった分だけもう一度試す
+        for (const [k, why] of skipped) if (why === '届かない') skipped.delete(k)
+      }
+      await this.pickUpDrops(min, max, go, active)
+      if (!active()) return null
+    } finally {
+      if (this.bot === bot && bot.pathfinder.movements === moves) bot.pathfinder.setMovements(before)
+      this.m.endTask(token)
+    }
+
+    if (blocked) return `掘ってもブロックが元に戻っちゃう。サーバーの保護エリア (スポーン地点の周りなど) かもしれないよ (${dug}ブロックは掘れた)`
+    // 本当に残っている物だけ数える
+    const reasons = {}
+    for (const [k, why] of skipped) {
+      const b = bot.blockAt(new Vec3(...k.split(',').map(Number)))
+      if (!b || !isAir(b)) reasons[why] = (reasons[why] || 0) + 1
+    }
+    const left = Object.entries(reasons).map(([w, n]) => `${w}: ${n}`).join(', ')
+    if (!dug && !left) return 'その範囲には、掘るブロックがないよ'
+    return left ? `${dug}ブロック掘ったよ。でも残った所もある (${left})` : `${dug}ブロック、全部手で掘ったよ！`
+  }
+
+  // 1ブロック掘る。'ok' | 'gone'(もうない) | 'refused'(サーバーが認めない) | 掘れない理由
+  async digOne(pos, { go, active, nearLava }) {
+    const bot = this.bot
+    const center = pos.offset(0.5, 0.5, 0.5)
+    const eye = () => bot.entity.position.offset(0, 1.62, 0)
+    // 足元の床を抜いて、深い穴や溶岩に落ちないようにする
+    const unsafeFloor = () => {
+      const f = bot.entity.position.floored()
+      if (f.x !== pos.x || f.z !== pos.z || pos.y >= bot.entity.position.y) return false
+      for (let d = 1; d <= 4; d++) {
+        const b = bot.blockAt(pos.offset(0, -d, 0))
+        if (!b || b.name === 'lava') return true
+        if (b.boundingBox === 'block' || b.name === 'water') return false
+      }
+      return true
+    }
+    if (nearLava(pos)) return '溶岩のとなりで危ない'
+    if (!bot.blockAt(pos) || eye().distanceTo(center) > 4.3) {
+      try { await go(new goals.GoalNear(pos.x, pos.y, pos.z, 3)) } catch (_) { if (!active()) return 'gone' }
+    }
+    if (unsafeFloor()) {
+      // となりの、掘るブロックの真上ではない所へどく
+      try { await go(new goals.GoalCompositeAll([new goals.GoalNear(pos.x, pos.y + 1, pos.z, 3), new goals.GoalInvert(new goals.GoalNear(pos.x, pos.y + 1, pos.z, 0))]), 10000) } catch (_) { if (!active()) return 'gone' }
+      if (unsafeFloor()) return '足元が深くて危ない'
+    }
+    const block = bot.blockAt(pos)
+    if (!block) return '遠くて見えない'
+    if (/^(air|cave_air|void_air|water|lava|bubble_column)$/.test(block.name)) return 'gone'
+    if (eye().distanceTo(center) > 5) return '届かない'
+    if (!block.diggable || block.hardness === null || block.hardness < 0) return '壊せないブロック'
+
+    // 素手より速く掘れる道具があれば持つ
+    const effects = bot.entity.effects
+    const hand = block.digTime(null, false, false, false, [], effects)
+    const tool = bot.pathfinder.bestHarvestTool(block)
+    try {
+      if (tool && block.digTime(tool.type, false, false, false, [], effects) < hand) {
+        if (!bot.heldItem || bot.heldItem.type !== tool.type) await bot.equip(tool, 'hand')
+      }
+      if (!active()) return 'gone'
+      const ms = bot.digTime(block)
+      if (ms > 60000) return '今の道具では硬すぎる'
+      await withTimeout(bot.dig(block, true), ms + 5000, '掘るのに時間がかかりすぎた')
+    } catch (e) {
+      if (!active()) return 'gone'
+      try { bot.stopDigging() } catch (_) {}
+      await new Promise(r => setTimeout(r, 250))
+      return 'refused'
+    }
+    // サーバーに取り消されると、すぐ元のブロックに戻る
+    await new Promise(r => setTimeout(r, 100))
+    if (!active()) return 'gone'
+    const now = bot.blockAt(pos)
+    return now && now.type === block.type && !/sand$|gravel$|concrete_powder$/.test(now.name) ? 'refused' : 'ok'
+  }
+
+  // 範囲の近くに落ちているアイテムを拾う
+  async pickUpDrops(min, max, go, active) {
+    const bot = this.bot
+    const seen = new Set()
+    for (let i = 0; i < 24 && active(); i++) {
+      if (bot.inventory.emptySlotCount() === 0) return
+      const near = p => [p.x, p.y, p.z].every((v, n) => v >= min[n] - 3 && v <= max[n] + 4)
+      const item = bot.nearestEntity(e => e.name === 'item' && !seen.has(e.id) && near(e.position))
+      if (!item) return
+      seen.add(item.id)
+      const p = item.position.floored()
+      try { await go(new goals.GoalNear(p.x, p.y, p.z, 0), 6000) } catch (_) {}
+    }
+  }
+
   async do_look(a, requester) {
     const target = this.findPlayer(a.player || requester)
     if (!target) return null
@@ -762,6 +985,10 @@ class Actions {
     return null
   }
 }
+
+// !clear をコマンドでするとき、1回に消せる最大のブロック数 (打ち間違いで広く消さないため)
+const CLEAR_MAX = 1000000
+const CLEAR_HAND_MAX = 10000 // 手で掘るとき
 
 // 支えが要るブロック (最後に置く)
 const FRAGILE = /torch|lantern|_door$|_bed$|sign$|banner$|_button$|pressure_plate|rail$|carpet$|ladder|vine|sapling|^(short_)?grass$|^tall_grass$|fern$|^dandelion$|^poppy$|orchid|allium|azure_bluet|tulip|oxeye|cornflower|lily_of|wither_rose|sunflower|lilac|rose_bush|peony|torchflower|pitcher|lever|redstone_wire|repeater|comparator|tripwire|candle|flower_pot|^potted_|_head$|_skull$|coral|kelp|seagrass|lily_pad|mushroom$|dead_bush|^snow$|scaffolding|^chain$|^bell$|sugar_cane|cactus|bamboo|wheat|carrots|potatoes|beetroots|sweet_berry|cocoa|nether_wart|amethyst_(cluster|bud)|_amethyst_bud|pointed_dripstone|hanging_roots|glow_lichen|sculk_vein|spore_blossom|moss_carpet|_trapdoor$|frogspawn|pink_petals|cobweb|item_frame|end_rod|lightning_rod|^fire$|soul_fire|cave_vines|weeping_vines|twisting_vines|small_dripleaf|big_dripleaf/

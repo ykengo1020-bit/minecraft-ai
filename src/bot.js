@@ -666,7 +666,7 @@ class BotManager extends EventEmitter {
         return
       }
       case 'help':
-        return this.say('コマンド: team チーム名 指示, build 設計図名, auto on/off, goal ゴール内容, follow, come, stop, goto x y z, collect ブロック 数, attack 対象, guard, give アイテム 数, drop アイテム 数, equip アイテム, eat, sleep, craft アイテム 数, jump, status, inv')
+        return this.say('コマンド: team チーム名 指示, build 設計図名, auto on/off, goal ゴール内容, follow, come, stop, goto x y z, collect ブロック 数, attack 対象, guard, give アイテム 数, drop アイテム 数, equip アイテム, eat, sleep, craft アイテム 数, clear x1 y1 z1 x2 y2 z2, jump, status, inv')
       case 'stop':
         this.goalRunner.stop()
         break
@@ -679,6 +679,10 @@ class BotManager extends EventEmitter {
         return this.say(items ? `持ち物: ${items}` : '何も持ってないよ')
       }
       case 'follow': case 'come': case 'look': a.player = args[0] || username; break
+      case 'clear':
+        if (['command', 'cmd', 'コマンド'].includes((args[args.length - 1] || '').toLowerCase())) { args.pop(); a.mode = 'command' }
+        ;[a.x1, a.y1, a.z1, a.x2, a.y2, a.z2] = args.join(' ').split(/[\s,、]+/).filter(Boolean).map(t => t.replace(/^[xyz](?:[12]?[:=])?(?=-?\d)/i, ''))
+        break
       case 'goto': a.x = args[0]; a.y = args[1]; a.z = args[2]; if (args.length === 2) { a.y = undefined; a.z = args[1] } break
       case 'collect': a.block = args[0]; a.count = args[1]; break
       case 'attack': a.target = args[0] || 'hostile'; break
@@ -703,6 +707,10 @@ class BotManager extends EventEmitter {
     for (const action of list) {
       if (id !== this.runId || !this.bot) break
       if (!action || !action.type) continue
+      if (action.type === 'clear' && opts.fromGoal) {
+        results.push({ type: 'clear', ok: false, result: 'clear はゴール中は使えない (人が直接頼んだときだけ)' })
+        continue
+      }
       if (action.type === 'set_goal') {
         try { await this.goalRunner.start(String(action.goal || ''), requester) } catch (e) { this.log('error', e.message) }
         continue
@@ -746,7 +754,8 @@ class BotManager extends EventEmitter {
     const personality = (this.botCfg.personality || '').trim() || cfg.ai.personality
     const mates = this.registry ? this.registry.otherNames(this.id) : []
     const group = this.myGroup()
-    const actionList = ACTION_DOCS.map(d => {
+    // ゴール・自立モードでは、AIの判断で範囲を消せないようにする
+    const actionList = ACTION_DOCS.filter(d => !(opts.forGoal && d.type === 'clear')).map(d => {
       const args = d.args.replace(/^\{\s*/, '').replace(/\s*\}$/, '')
       return `- {"type":"${d.type}"${args ? ', ' + args : ''}} … ${d.desc}`
     }).join('\n') + (group && !opts.forGoal ? `\n- {"type":"team_goal","goal":"内容"} … チーム「${group.name}」のみんなで分担して取り組む (「みんなで」「手分けして」と頼まれたとき)` : '')

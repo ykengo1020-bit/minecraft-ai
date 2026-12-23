@@ -64,6 +64,7 @@ Minecraft Java版の世界に **AIのプレイヤー (ボット)** を参加さ�
 | `!auto on` / `!auto off` | 自立モードの切りかえ |
 | `!follow` / `!come` / `!stop` | ついてくる / 来る / 止まる |
 | `!goto x y z` | 座標へ移動 |
+| `!clear x1 y1 z1 x2 y2 z2` | 2つの角の間のブロックを、手で掘って全部壊す (元に戻せない)。最後に `command` を付けると `/fill` で一瞬で消す (OP権限が必要) |
 | `!collect oak_log 10` | ブロックを集める |
 | `!guard` / `!guard here` | あなた / その場所を守る |
 | `!craft stick 4` | クラフトする |
