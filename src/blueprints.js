@@ -18,8 +18,9 @@ const ai = require('./ai')
 const DIR = path.join(__dirname, '..', 'blueprints')
 const MAX = 256 // 横・奥行き
 const MAX_Y = 384 // 高さ
-let mcData = null
-try { mcData = require('minecraft-data')('1.20.1') } catch (_) {}
+const versions = require('./versions')
+// ブロック名のチェックには、今のサーバーのバージョンのデータを使う (26.2以降は 26.1 のデータ)
+const MC = { get data() { return versions.data() } }
 
 function ensureDir() {
   if (!fs.existsSync(DIR)) fs.mkdirSync(DIR, { recursive: true })
@@ -39,7 +40,7 @@ function validate(bp) {
     if ([...ch].length !== 1) throw new Error(`パレットの記号「${ch}」は1文字にしてください`)
     const full = String(block).replace(/^minecraft:/, '').replace(/\s+/g, '')
     const name = baseName(full)
-    if (name !== 'air' && mcData && !mcData.blocksByName[name]) throw new Error(`「${name}」というブロックはありません (記号 ${ch})`)
+    if (name !== 'air' && MC.data && !MC.data.blocksByName[name]) throw new Error(`「${name}」というブロックはありません (記号 ${ch})`)
     palette[ch] = full
   }
   const layers = bp.layers
@@ -97,7 +98,7 @@ function itemFor(block) {
   block = baseName(block)
   const special = { wall_torch: 'torch', redstone_wall_torch: 'redstone_torch', soul_wall_torch: 'soul_torch', water: 'water_bucket', lava: 'lava_bucket', grass_block: 'grass_block', farmland: 'dirt', dirt_path: 'dirt', redstone_wire: 'redstone', tripwire: 'string', bubble_column: 'water_bucket', fire: 'flint_and_steel', potatoes: 'potato', carrots: 'carrot', beetroots: 'beetroot_seeds', wheat: 'wheat_seeds', cocoa: 'cocoa_beans', sweet_berry_bush: 'sweet_berries', cave_vines: 'glow_berries', cave_vines_plant: 'glow_berries', piston_head: 'piston', moving_piston: 'piston', tall_seagrass: 'seagrass', big_dripleaf_stem: 'big_dripleaf', kelp_plant: 'kelp', bamboo_sapling: 'bamboo', frosted_ice: 'ice', powder_snow: 'powder_snow_bucket' }
   if (special[block]) return special[block]
-  if (mcData && mcData.itemsByName[block]) return block
+  if (MC.data && MC.data.itemsByName[block]) return block
   if (/^potted_/.test(block)) return 'flower_pot'
   if (/_wall_hanging_sign$/.test(block)) return block.replace('_wall_hanging_sign', '_hanging_sign')
   if (/coral_wall_fan$/.test(block)) return block.replace('_wall_fan', '_fan')
@@ -211,13 +212,14 @@ function remove(id) {
 
 // 文章から設計図を作る (設定中のAIを使う)
 async function generate(aiCfg, text) {
-  const system = `あなたはMinecraft Java版 1.20.1 の建築デザイナーです。説明から建物の設計図をJSONで作ります。
+  const ver = versions.isNative(versions.getCurrent()) ? versions.getCurrent() : versions.NATIVE_LATEST
+  const system = `あなたはMinecraft Java版 ${ver} の建築デザイナーです。説明から建物の設計図をJSONで作ります。
 ## 形式 (このJSONだけを出力)
 {"name":"建物の名前","description":"短い説明","palette":{"記号1文字":"ブロックID", ...},"layers":[["行","行",...], ...]}
 - layers[0] がいちばん下の段 (床)。上に向かって順に並べる
 - 各段は同じ大きさの長方形。1行 = 北→南の1列、1文字 = 西→東の1マス
 - "." は空気 (何も置かない)。部屋の中や窓の外は "." にする
-- ブロックIDは1.20.1に実在するもの (oak_planks, oak_log, cobblestone, stone_bricks, glass_pane, glass, oak_door は使わない, torch, oak_stairs, oak_slab, bricks, white_wool など)
+- ブロックIDは${ver}に実在するもの (oak_planks, oak_log, cobblestone, stone_bricks, glass_pane, glass, oak_door は使わない, torch, oak_stairs, oak_slab, bricks, white_wool など)
 - ドア・ベッド・はしごなど向きや2マスの物は使わず、入口は空気にしておく
 - 大きさは横・奥行き 5〜15、高さ 4〜10 くらい。屋根もつける
 - 壁・床・屋根がつながっていて、宙に浮いたブロックがないこと`

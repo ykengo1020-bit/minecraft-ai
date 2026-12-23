@@ -17,7 +17,7 @@ Minecraft Java版の世界に **AIのプレイヤー (ボット)** を参加さ�
 
 - Windows 10 / 11
 - **Node.js 22 以上** — https://nodejs.org/ から「LTS」をインストール
-- **Minecraft Java版のサーバー** (おすすめは 1.20.1)
+- **Minecraft Java版のサーバー** (1.8.8〜26.4.1 に対応)
 - **AI** (どれか1つ)
   - Groq (無料枠あり)・OpenAI・Google Gemini・Anthropic Claude・Mistral など (APIキーが必要)
   - LM Studio / Ollama (無料・パソコンの中で動く)
@@ -33,6 +33,18 @@ Minecraft Java版の世界に **AIのプレイヤー (ボット)** を参加さ�
 2回目からは、デスクトップの「Minecraft AI」アイコンから起動できます。
 
 > `server-only.bat` を使うと、ウィンドウを作らずにブラウザで開くこともできます。
+
+## 対応しているバージョン
+
+| サーバーのバージョン | つなぎ方 |
+| --- | --- |
+| 1.8.8〜26.1.x | ボットが直接つなぎます |
+| 26.2〜26.4.1 | 変換ソフト [ViaProxy](https://github.com/ViaVersion/ViaProxy) を通してつなぎます。初めて使うときに自動でダウンロードされます (約50MB) |
+
+- 設定の「バージョン」を **auto** にすると、サーバーに聞いて自動で決めます
+- ViaProxy を使うには **Java 17 以上** が必要です (26.x のサーバーを動かせるパソコンなら入っています)
+- ViaProxy 経由でつなげるのは、ログイン方式が「オフライン」のボットだけです。Microsoftアカウントのボットで 26.2 以降のサーバーに入るときは、サーバーに ViaVersion と ViaBackwards (Fabricなら ViaFabric と ViaBackwards) を入れて、バージョンを auto にしてください
+- 26.2 以降の Forge / NeoForge サーバーには、まだ入れません (Fabric とバニラは入れます)
 
 ## サーバーについて (大事)
 
@@ -79,7 +91,7 @@ APIキーなどの設定は `config.json` に保存されます。このファ�
 
 ## 使っているもの
 
-[mineflayer](https://github.com/PrismarineJS/mineflayer)、Electron、Express、Socket.IO、[QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) など
+[mineflayer](https://github.com/PrismarineJS/mineflayer)、[ViaProxy](https://github.com/ViaVersion/ViaProxy) (GPL-3.0、必要なときにダウンロード)、Electron、Express、Socket.IO、[QR Code Generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) など
 
 ## ライセンス
 

@@ -99,6 +99,21 @@ if (!app.requestSingleInstanceLock()) {
 
   async function startServer() {
     process.env.NO_BROWSER = '1'
+    // アプリを新しくしたのにライブラリが古いままなら、start.bat で更新してもらう
+    try {
+      const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'src', 'check-deps.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
+      if (r.status === 1) {
+        const ans = await dialog.showMessageBox(win, {
+          type: 'info', title: 'Minecraft AI', buttons: ['更新する', 'このまま開く'], defaultId: 0, cancelId: 1,
+          message: 'アプリが新しくなったので、ライブラリの更新が必要です',
+          detail: '「更新する」を押すと黒いウィンドウ (start.bat) で更新して、終わったら自動でアプリが開きます (数分かかります)。'
+        })
+        if (ans.response === 0) {
+          require('child_process').spawn('cmd.exe', ['/c', 'start', '""', path.join(ROOT, 'start.bat')], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref()
+          return app.exit(0)
+        }
+      }
+    } catch (_) {}
     try {
       server = require(path.join(ROOT, 'src', 'index.js'))
       url = await server.ready

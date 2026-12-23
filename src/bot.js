@@ -12,6 +12,9 @@ const { GoalRunner, GOAL_RULES } = require('./goal')
 const modded = require('./modded')
 const blueprints = require('./blueprints')
 const skins = require('./skins')
+const versions = require('./versions')
+const viaproxy = require('./viaproxy')
+const { ping } = require('minecraft-protocol')
 
 const BAD_FOODS = ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken', 'suspicious_stew']
 const WEAPON_ORDER = ['netherite_sword', 'diamond_sword', 'netherite_axe', 'diamond_axe', 'iron_sword', 'iron_axe',
@@ -147,6 +150,48 @@ class BotManager extends EventEmitter {
   }
 
   // ================= 接続 =================
+  // どのバージョンで、どこにつなぐか決める
+  //  ・1.8.8〜26.1.x: 直接つなぐ
+  //  ・26.2〜26.4.1 など新しいもの: ViaProxy (src/viaproxy.js) を通して、ボットは 26.1 としてつなぐ
+  //  ・auto: サーバーに聞いてから決める (サーバーに ViaVersion などが入っていれば直接つながる)
+  async resolveTarget(cfg) {
+    const host = cfg.server.host
+    const port = Number(cfg.server.port) || 25565
+    let want = String(cfg.server.version || '1.20.1').trim()
+    let serverVersion = want
+    if (want === 'auto' || want === '') {
+      this.log('system', 'サーバーのバージョンを調べています…')
+      let res
+      try { res = await ping({ host, port, version: versions.NATIVE_LATEST, closeTimeout: 8000 }) } catch (e) {
+        throw new Error('サーバーに接続できません。アドレス・ポート、サーバーが起動しているか確認してください')
+      }
+      const proto = res && res.version && res.version.protocol
+      serverVersion = (res && res.version && res.version.name) || '?'
+      const nat = versions.nativeByProtocol(proto)
+      if (nat) {
+        this.log('system', `サーバーは ${serverVersion} です。直接つなぎます (${nat})`)
+        return { host, port, version: nat, serverVersion }
+      }
+      const latestProto = require('minecraft-data')(versions.NATIVE_LATEST).version.version
+      if (!(proto > latestProto)) throw new Error(`このサーバーのバージョン (${serverVersion}) には対応していません。${versions.NATIVE_OLDEST} 以降のサーバーに入れます`)
+      want = 'proxy'
+    }
+    if (want !== 'proxy' && versions.isNative(want)) return { host, port, version: want, serverVersion: want }
+    if (want !== 'proxy' && !versions.isProxy(want)) throw new Error(`バージョン「${want}」には対応していません。設定でバージョンを選び直すか「auto」にしてください`)
+
+    // ここから ViaProxy で変換
+    if (cfg.server.auth === 'microsoft') {
+      throw new Error(`${serverVersion} のサーバーに Microsoftアカウントのボットで入るには、サーバーに ViaVersion と ViaBackwards (Fabricなら ViaFabric と ViaBackwards) を入れて、バージョンを「auto」にしてください`)
+    }
+    const loader = (this.registry && this.registry.getLoader && this.registry.getLoader()) || 'vanilla'
+    if (loader === 'forge' || loader === 'neoforge') {
+      throw new Error(`${serverVersion} の ${loader === 'forge' ? 'Forge' : 'NeoForge'} サーバーには、まだボットが入れません (変換ソフトが MOD のやり取りに対応していないため)。Fabric かバニラなら入れます`)
+    }
+    const local = await viaproxy.ensure({ host, port, log: (t, m) => this.log(t, m) })
+    this.log('system', `ViaProxy を通して ${serverVersion} のサーバーにつなぎます`)
+    return { host: local.host, port: local.port, version: versions.NATIVE_LATEST, serverVersion, proxied: true }
+  }
+
   connect() {
     if (this.bot) this.disconnect(true)
     const cfg = this.getConfig()
@@ -155,15 +200,28 @@ class BotManager extends EventEmitter {
     this.status = 'connecting'
     this.emitState()
     this.log('system', `${cfg.server.host}:${cfg.server.port} に「${this.botCfg.username}」として接続中…`)
+    const token = (this.connectToken = (this.connectToken || 0) + 1)
+    this.resolveTarget(cfg).then(target => {
+      if (token !== this.connectToken || this.manualDisconnect) return // 途中で切断や再接続が押された
+      this.target = target
+      this.createBotFor(cfg, target)
+    }, e => {
+      if (token !== this.connectToken) return
+      this.status = 'disconnected'
+      this.log('error', e.message)
+      this.emitState()
+    })
+  }
 
+  createBotFor(cfg, target) {
     let bot
     try {
       bot = mineflayer.createBot({
-        host: cfg.server.host,
-        port: Number(cfg.server.port) || 25565,
+        host: target.host,
+        port: target.port,
         username: this.botCfg.username,
         auth: cfg.server.auth === 'microsoft' ? 'microsoft' : 'offline',
-        version: cfg.server.version || '1.20.1',
+        version: target.version,
         profilesFolder: path.join(__dirname, '..', 'auth-cache'),
         onMsaCode: data => {
           this.log('system', `Microsoftログイン: ${data.verification_uri} を開いてコード「${data.user_code}」を入力してください`)
@@ -180,7 +238,7 @@ class BotManager extends EventEmitter {
     this.bot = bot
     // Forge / NeoForge のサーバーなら、ログイン時のやり取りをする (src/modded.js)
     const loader = (this.registry && this.registry.getLoader && this.registry.getLoader()) || 'vanilla'
-    this.modded = modded.attach(bot, { loader, version: cfg.server.version || '1.20.1', host: cfg.server.host, port: Number(cfg.server.port) || 25565, log: (t, m) => this.log(t, m) })
+    this.modded = modded.attach(bot, { loader, version: target.version, host: cfg.server.host, port: Number(cfg.server.port) || 25565, log: (t, m) => this.log(t, m) })
     if (loader !== 'vanilla') bot.once('login', () => modded.solidUnknownBlocks(bot))
     bot.loadPlugin(pathfinder)
     bot.loadPlugin(collectBlock)
@@ -195,7 +253,7 @@ class BotManager extends EventEmitter {
       bot.pathfinder.thinkTimeout = 15000 // 遠い場所への道を探すときの考える時間
       bot.collectBlock.movements = moves
       this.status = 'connected'
-      this.log('system', `ワールドに参加しました！ (バージョン ${bot.version})`)
+      this.log('system', `ワールドに参加しました！ (バージョン ${this.target && this.target.proxied ? `${this.target.serverVersion}、ViaProxy経由` : bot.version})`)
       this.emitState()
       this.startLoop()
       setTimeout(() => this.applyServerSkin(), 3000)
@@ -292,8 +350,12 @@ class BotManager extends EventEmitter {
   disconnect(silent = false) {
     this.manualDisconnect = true
     clearTimeout(this.reconnectTimer)
+    this.connectToken = (this.connectToken || 0) + 1 // バージョンを調べている途中なら、そこでやめる
     if (this.bot) {
       try { this.bot.quit() } catch (_) {}
+    } else if (this.status === 'connecting') {
+      this.status = 'disconnected'
+      this.emitState()
     }
     if (!silent) this.log('system', '切断しました')
   }
@@ -712,7 +774,7 @@ class BotManager extends EventEmitter {
     try { bps = blueprints.list().filter(b => !b.error).map(b => `「${b.name}」`).join(', ') || 'なし' } catch (_) {}
     return `${personality}
 
-あなたの名前は「${this.botCfg.username}」。Minecraft Java版 ${cfg.server.version || '1.20.1'} のワールドに本物のプレイヤーとして参加しています。
+あなたの名前は「${this.botCfg.username}」。Minecraft Java版 ${(this.target && this.target.serverVersion) || versions.label(cfg.server.version)} のワールドに本物のプレイヤーとして参加しています。
 返事は${cfg.ai.language}で、ゲーム内チャットに表示されるので1〜2文の短い文にしてください。
 ${opts.forGoal ? GOAL_RULES : chatRules}
 ## ルール

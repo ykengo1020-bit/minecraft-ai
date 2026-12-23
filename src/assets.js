@@ -100,7 +100,7 @@ function findLangFile(roots) {
 class GameAssets {
   constructor(getConfig) {
     this.getConfig = getConfig
-    try { this.mcData = require('minecraft-data')('1.20.1') } catch (_) { this.mcData = null }
+    try { this.mcData = require('./versions').data(require('./versions').NATIVE_LATEST) } catch (_) { this.mcData = null } // 新しいバージョンのアイテムも名前が分かるように
     this.zip = null
     this.jarPath = null
     this.lang = {}

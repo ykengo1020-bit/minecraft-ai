@@ -418,7 +418,7 @@
                 <option value="microsoft">Microsoftアカウント</option>
               </select>
             </label>
-            <label class="field"><span>バージョン</span><input name="server.version" placeholder="1.20.1"></label>
+            <label class="field"><span>バージョン <em class="muted">「auto」でサーバーに合わせる</em></span><input name="server.version" list="versionList" placeholder="auto"><datalist id="versionList"></datalist></label>
             <label class="field switch-field"><span>切断されたら自動で再接続</span><input type="checkbox" name="server.autoReconnect" class="switch"></label>
           </div>
         </div>

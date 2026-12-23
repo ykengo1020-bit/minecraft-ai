@@ -24,7 +24,11 @@ function loaderOf(inst) {
   if (l === 'vanilla') throw new Error('バニラのインスタンスにはMODを入れられません。「設定」でMODローダーを選んでください')
   return l
 }
-const versionOf = inst => (inst.server && inst.server.version) || '1.20.1'
+const versionOf = inst => {
+  const v = (inst.server && inst.server.version) || '1.20.1'
+  if (!/^\d+\.\d+(\.\d+)?$/.test(v)) throw new Error('MODをさがすには、インスタンスの「設定」で Minecraft のバージョンを選んでください (「auto」のままでは調べられません)')
+  return v
+}
 
 async function api(p, opts = {}) {
   const res = await fetch(API + p, { ...opts, headers: { 'user-agent': UA, ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.headers || {}) } })
@@ -109,7 +113,7 @@ async function listInstalled(inst, { checkUpdates = true } = {}) {
     const byId = new Map(projects.map(p => [p.id, p]))
     let updates = {}
     if (checkUpdates && inst.loader && inst.loader !== 'vanilla') {
-      updates = (await api('/version_files/update', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1', loaders: [inst.loader], game_versions: [versionOf(inst)] }) })) || {}
+      updates = (/^\d/.test((inst.server && inst.server.version) || '1.20.1') ? await api('/version_files/update', { method: 'POST', body: JSON.stringify({ hashes, algorithm: 'sha1', loaders: [inst.loader], game_versions: [versionOf(inst)] }) }) : {}) || {}
     }
     for (const m of mods) {
       const v = versions[m.sha1]

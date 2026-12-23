@@ -1,6 +1,8 @@
 // インスタンス (ランチャーのライブラリ画面) と MOD の管理
 let instances = []
 let versions = []
+let proxyVersions = []
+const verLabel = v => proxyVersions.includes(v) ? `${v} (ViaProxyで変換)` : v
 let instSel = null // 詳しく見ているインスタンス
 let installedMods = []
 let modsOnline = true
@@ -165,7 +167,7 @@ function instFieldsHtml(i, prefix) {
     <label class="field"><span>名前</span><input name="name" maxlength="32" value="${esc(i.name || '')}" placeholder="例: 工業MODサーバー" required></label>
     <div class="field"><span>色</span><div class="swatches">${INST_COLORS.map(c => `<button type="button" class="sw ${c === i.color ? 'on' : ''}" data-c="${c}" style="--g:${c}" aria-label="色 ${c}"></button>`).join('')}</div></div>
     <div class="field full"><span>MODローダー</span><div class="seg loader-seg">${Object.keys(LOADER_NAMES).map(l => `<button type="button" class="seg-btn ${l === i.loader ? 'on' : ''}" data-loader="${l}"><b>${LOADER_NAMES[l]}</b><small>${LOADER_NOTE[l]}</small></button>`).join('')}</div></div>
-    <label class="field"><span>Minecraftのバージョン</span><select name="version">${versions.map(v => `<option ${v === i.version ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="field"><span>Minecraftのバージョン</span><select name="version">${(versions.includes(i.version) ? versions : [i.version, ...versions]).map(v => `<option value="${esc(v)}" ${v === i.version ? 'selected' : ''}>${esc(verLabel(v))}</option>`).join('')}</select></label>
     <div class="field two"><label><span>サーバーのアドレス</span><input name="host" value="${esc(i.host || 'localhost')}"></label><label><span>ポート</span><input name="port" type="number" min="1" max="65535" value="${esc(i.port || 25565)}"></label></div>
     <div class="field full"><span>サーバーのフォルダ <em class="muted">空欄なら、MODは MinecraftAI フォルダの中 (instances/インスタンス名/mods) に入ります</em></span>
       <div class="folder-row"><input name="serverFolder" value="${esc(i.serverFolder || '')}" placeholder="例: C:\\Users\\あなた\\Desktop\\server"><button type="button" class="btn" data-pick>${icon('folder', 'inline')}選ぶ</button></div>
@@ -411,7 +413,12 @@ $('#modResults').addEventListener('click', ev => {
 })
 
 // ================= 更新 =================
-socket.on('init', d => { instances = d.instances || []; versions = d.versions || []; renderInstances() })
+socket.on('init', d => {
+  instances = d.instances || []; versions = d.versions || []; proxyVersions = d.proxyVersions || []
+  const dl = $('#versionList')
+  if (dl) dl.innerHTML = ['auto', ...versions].map(v => `<option value="${esc(v)}">${v === 'auto' ? '自動 (サーバーに合わせる)' : esc(verLabel(v))}</option>`).join('')
+  renderInstances()
+})
 socket.on('instances', list => { instances = list; renderInstances() })
 $$('.nav-item').forEach(b => b.addEventListener('click', () => { if (b.dataset.page === 'instances') { renderInstances(); if (instSel && itab === 'mods') loadMods() } }))
 

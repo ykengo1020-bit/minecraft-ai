@@ -16,3 +16,6 @@ textures.zip
 
 # 設計図フォルダの自動インポート用ファイル
 blueprints/.*
+
+# ViaProxy (初めて使うときに自動でダウンロードされます)
+tools/

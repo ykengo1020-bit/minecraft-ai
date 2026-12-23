@@ -221,7 +221,7 @@ ${notes.length ? `- チームメモ (仲間が共有した情報):\n${notes.join
     }).join('\n')
     const past = task.history.length ? `\n## これまでの分担と結果\n${task.history.slice(-12).join('\n')}\n` : ''
     const notes = r.board.slice(-10).map(b => `- ${b.from}: ${b.text}`).join('\n')
-    const prompt = `あなたはMinecraft (Java版 ${cfg.server.version || '1.20.1'}) で${online.length}人のAIボットのチーム「${g.name}」をまとめるリーダー役です。
+    const prompt = `あなたはMinecraft (Java版 ${require('./versions').label(cfg.server.version)}) で${online.length}人のAIボットのチーム「${g.name}」をまとめるリーダー役です。
 チームの目標: 「${task.text}」
 ${past}
 ## メンバー (接続中)

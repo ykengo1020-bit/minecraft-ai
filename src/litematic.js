@@ -6,8 +6,9 @@
 // BlockStates は、パレットの番号を (y * 横 * 奥 + z * 横 + x) の順に、決まったビット数で詰めたもの
 const nbt = require('prismarine-nbt')
 
-let mcData = null
-try { mcData = require('minecraft-data')('1.20.1') } catch (_) {}
+const versions = require('./versions')
+// ブロック名のチェックには、今のサーバーのバージョンのデータを使う (26.2以降は 26.1 のデータ)
+const MC = { get data() { return versions.data() } }
 
 const AIR = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
 
@@ -20,8 +21,9 @@ function* symbols() {
 
 const toBig = ([hi, lo]) => (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0)
 
-// 1.20.1 に無いプロパティや値を落とす (無いものを /setblock に渡すとエラーになるため)
+// このバージョンに無いプロパティや値を落とす (無いものを /setblock に渡すとエラーになるため)
 function cleanState(name, props) {
+  const mcData = MC.data
   const block = mcData && mcData.blocksByName[name]
   const entries = Object.entries(props || {})
   if (!entries.length) return name
@@ -75,7 +77,7 @@ async function parseLitematic(buffer, fileName = '') {
     const palette = rawPal.map((p, pi) => {
       const name = names[pi]
       if (AIR.has(name)) return -1
-      if (mcData && !mcData.blocksByName[name]) { unknown[name] = (unknown[name] || 0); return -2 } // 1.20.1に無いブロック
+      if (MC.data && !MC.data.blocksByName[name]) { unknown[name] = (unknown[name] || 0); return -2 } // このバージョンに無いブロック
       const s = cleanState(name, p.Properties)
       if (!stateIndex.has(s)) { stateIndex.set(s, states.length); states.push(s) }
       return stateIndex.get(s)
@@ -101,7 +103,7 @@ async function parseLitematic(buffer, fileName = '') {
       total++
     }
   }
-  if (!total) throw new Error('置けるブロックがありませんでした' + (Object.keys(unknown).length ? ` (1.20.1に無いブロック: ${Object.keys(unknown).join(', ')})` : ''))
+  if (!total) throw new Error('置けるブロックがありませんでした' + (Object.keys(unknown).length ? ` (このバージョンに無いブロック: ${Object.keys(unknown).join(', ')})` : ''))
 
   // 使われている状態だけで記号を割り当てる
   const gen = symbols()
@@ -132,7 +134,7 @@ async function parseLitematic(buffer, fileName = '') {
     meta.Author ? `作者: ${meta.Author}` : '',
     meta.Description ? String(meta.Description) : '',
     `Litematicaから読み込み (${regions.length}範囲)`,
-    skipped.length ? `1.20.1に無いので省いたブロック: ${skipped.map(([n, c]) => `${n}×${c}`).join(', ')}` : ''
+    skipped.length ? `このバージョンに無いので省いたブロック: ${skipped.map(([n, c]) => `${n}×${c}`).join(', ')}` : ''
   ].filter(Boolean).join(' / ')
   return { name, description: desc.slice(0, 300), palette, layers, source: 'litematic' }
 }

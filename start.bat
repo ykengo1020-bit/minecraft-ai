@@ -26,9 +26,11 @@ if errorlevel 1 (
 
 set "NEED_INSTALL="
 if not exist "node_modules\mineflayer" set "NEED_INSTALL=1"
+node src\check-deps.js > nul 2>&1
+if errorlevel 1 set "NEED_INSTALL=1"
 if not exist "node_modules\electron\dist\electron.exe" set "NEED_INSTALL=1"
 if defined NEED_INSTALL (
-  echo Installing libraries for the app window. This takes a few minutes the first time...
+  echo Installing / updating libraries. This takes a few minutes...
   call npm install --no-fund --no-audit
   if errorlevel 1 (
     echo [!] npm install failed. Check your internet connection and try again.

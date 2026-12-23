@@ -24,8 +24,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "node_modules\mineflayer" (
-  echo First run: installing libraries. This takes a minute...
+set "NEED_INSTALL="
+if not exist "node_modules\mineflayer" set "NEED_INSTALL=1"
+node src\check-deps.js > nul 2>&1
+if errorlevel 1 set "NEED_INSTALL=1"
+if defined NEED_INSTALL (
+  echo Installing / updating libraries. This takes a minute...
   call npm install --no-fund --no-audit
   if errorlevel 1 (
     echo [!] npm install failed. Check your internet connection and try again.

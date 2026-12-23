@@ -33,6 +33,7 @@ const FEATURES = [
   { cat: 'build', icon: 'compass', title: '向きを合わせて置く', desc: '階段・ハーフブロック・トラップドア・ボタンなどを、設計図どおりの向きで置きます。', page: 'blueprints' },
   { cat: 'build', icon: 'wand', title: 'AIに設計図を作ってもらう', desc: 'お城や家などの設計図を作って、設計図フォルダに入れればすぐ使えます。', page: 'blueprints' },
   // サーバーとMOD
+  { cat: 'server', icon: 'refresh', title: '1.8.8〜26.4.1 に対応', desc: '1.8.8〜26.1.x のサーバーには直接、26.2〜26.4.1 のサーバーには変換ソフト ViaProxy を自動で使ってつなぎます。設定のバージョンを「auto」にすると、サーバーに合わせて自動で決めます。', page: 'settings' },
   { cat: 'server', icon: 'box', title: 'インスタンス', desc: 'サーバー・バージョン・ボット・グループ・AIの設定を、ランチャーのようにまとめて切りかえられます。', page: 'instances' },
   { cat: 'server', icon: 'play', title: 'サーバーの起動と停止', desc: 'インスタンスのサーバーをアプリから起動・停止できます。ログを見たり、コマンドを送ったり、起動が終わったらボットを自動でつなぐこともできます。', page: 'instances', itab: 'server' },
   { cat: 'server', icon: 'gear', title: 'サーバーの設定を変える', desc: '難易度・ゲームモード・最大人数・オンラインモードなど、server.properties のよく使う項目を画面で変えられます。', page: 'instances', itab: 'server' },

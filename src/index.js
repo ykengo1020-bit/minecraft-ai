@@ -21,7 +21,11 @@ const servers = new ServerManager()
 const inst = new Instances({ getConfig: () => config, saveConfig: c => saveConfig(c) })
 inst.ensure()
 // 保存するときは、今の中身をインスタンスにもしまう
-const persist = c => { inst.snapshot(); saveConfig(c) }
+const versions = require('./versions')
+const viaproxy = require('./viaproxy')
+versions.setCurrent(config.server.version)
+viaproxy.setJava(() => { const a = inst.active(); return (a && a.javaPath) || 'java' })
+const persist = c => { inst.snapshot(); saveConfig(c); versions.setCurrent(c.server.version) }
 const app = express()
 app.disable('x-powered-by')
 const PORT = Number(process.env.PORT) || config.gui.port || 3000
@@ -213,7 +217,8 @@ io.on('connection', socket => {
     groups: team.list(),
     instances: inst.publicList(),
     servers: inst.list.map(i => ({ ...servers.state(i), lines: undefined })),
-    versions: require('mineflayer/lib/version').testedVersions.slice().reverse()
+    versions: versions.list(),
+    proxyVersions: versions.list().filter(versions.isProxy)
   })
 
   const withBot = (data, fn) => {
@@ -269,7 +274,7 @@ io.on('connection', socket => {
   socket.on('goal:clear', d => withBot(d, m => m.goalRunner.clear()))
 
   // ---- インスタンス ----
-  const emitInstances = () => io.emit('instances', inst.publicList())
+  const emitInstances = () => { versions.setCurrent(config.server.version); io.emit('instances', inst.publicList()) }
   socket.on('inst:list', (_, cb) => cb && cb(inst.publicList()))
   socket.on('inst:create', (d, cb) => reply(cb, () => { const i = inst.create(d || {}); emitInstances(); return { id: i.id } }))
   socket.on('inst:update', (d, cb) => reply(cb, () => {
@@ -287,6 +292,7 @@ io.on('connection', socket => {
     for (const m of bots.values()) { try { m.disconnect(true); m.goalRunner.clear() } catch (_) {} }
     bots.clear()
     const target = inst.switchTo(d.id)
+    versions.setCurrent(config.server.version)
     syncBots()
     io.emit('config', publicConfig())
     io.emit('groups', team.list())
@@ -510,6 +516,7 @@ server.on('error', e => {
 async function shutdown() {
   for (const m of bots.values()) { try { if (m.status !== 'disconnected') m.disconnect() } catch (_) {} }
   try { await servers.stopAll(30000) } catch (_) {}
+  try { viaproxy.stopAll() } catch (_) {}
   try { await remote.close() } catch (_) {}
   try { server.close() } catch (_) {}
 }
