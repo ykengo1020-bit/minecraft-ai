@@ -14,7 +14,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const CACHE_FILE = path.join(__dirname, '..', 'modded-cache.json')
+const CACHE_FILE = require('./paths').data('modded-cache.json')
 function loadCache() { try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) } catch (_) { return {} } }
 function saveCache(c) { try { fs.writeFileSync(CACHE_FILE, JSON.stringify(c, null, 1)) } catch (_) {} }
 

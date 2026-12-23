@@ -1,0 +1,50 @@
+﻿Minecraft AI (Windows版) v1.1.0
+================================
+
+Minecraftの世界にAIのプレイヤーを参加させて、ゲーム内チャットで話しかけたり、
+専用ウィンドウのパネルから操作したりできるツールです。
+
+■ 3つの版
+  ・インストール版 (MinecraftAI-Setup-1.1.0.exe)
+      ふつうのアプリのように入れます。デスクトップとスタートメニューにアイコンができます。
+      設定などは「ドキュメント\MinecraftAI」に保存されます。
+  ・ポータブル版 (MinecraftAI-Portable-1.1.0.exe)
+      インストールせず、このexeをダブルクリックするだけで動きます。
+      設定などは exe と同じ場所の「MinecraftAI-data」フォルダに保存されます。
+      (起動のたびに中身を展開するので、開くまで少し時間がかかります)
+  ・Zip版 (MinecraftAI-1.1.0-win-x64.zip)
+      展開したフォルダの「Minecraft AI.exe」をダブルクリックします。
+      設定などは同じフォルダの「MinecraftAI-data」フォルダに保存されます。
+
+  どれも Node.js のインストールは要りません。
+  「WindowsによってPCが保護されました」と出たら、「詳細情報」→「実行」を押してください。
+
+■ 必要なもの
+  - Minecraft Java版のサーバー (1.8.8〜26.4.1)
+      1.8.8〜26.1.x … ボットが直接つなぎます
+      26.2〜26.4.1 … 変換ソフト ViaProxy を自動で使ってつなぎます
+                     (初めてのときだけ約50MBを自動ダウンロード、Java 17以上が必要)
+    おすすめ: server.properties の online-mode=false にしたサーバー (ログイン方式は「オフライン」)
+    ※ online-mode=false のサーバーはネットに公開せず、自分や友だちだけで使ってください。
+  - AI (どれか1つ)
+    Groq / OpenAI / Gemini / Claude / Mistral (APIキーが必要)、LM Studio / Ollama (無料・PC内で動く)
+    AIなしでも !follow などのコマンドは使えます。
+
+■ はじめかた
+  1. 起動したら「設定」でサーバーのアドレス・ポートとAIを入れて保存します
+     (バージョンは「auto」にすると、サーバーに合わせて自動で決まります)
+  2. 左下の「全員接続」を押します
+  できることの一覧は、アプリの「機能一覧」の画面で見られます。
+
+■ ゲーム内での使い方 (例)
+  AI_Bot 木を10本集めてきて      … 名前を呼んで話しかける
+  !goal 鉄のツルハシを作る        … ゴールを設定 (段階を踏んで実行)
+  !follow / !come / !stop         … ついてくる / 来る / 止まる
+
+■ v1.0.1 から乗りかえるとき
+  前の版の「resources\app\config.json」を、新しい版のデータの場所
+  (上の「設定などは〜」のフォルダ) にコピーすると、設定を引き継げます。
+
+kengo Studio  https://kengo-studio.pages.dev/minecraft-ai/
+ソースコード  https://github.com/ykengo1020-bit/minecraft-ai (MIT License)
+Minecraftは Mojang Studios / Microsoft の商標です。本アプリは非公式のツールです。

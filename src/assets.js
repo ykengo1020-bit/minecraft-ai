@@ -112,7 +112,7 @@ class GameAssets {
     const custom = (this.getConfig().gui || {}).minecraftJar
     const roots = candidateRoots()
     // アプリのフォルダに置いた textures.zip を最優先で使う
-    const local = path.join(__dirname, '..', 'textures.zip')
+    const local = require('./paths').data('textures.zip')
     try {
       this.jarPath = fs.existsSync(local) ? local : (custom && fs.existsSync(custom) ? custom : null)
       for (const r of roots) { if (this.jarPath) break; this.jarPath = findJar(r) }

@@ -11,7 +11,7 @@ const LOADERS = ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge']
 const COLORS = ['#1bd96a', '#4f9cff', '#c78aff', '#ffa347', '#ff496e', '#ffc94a', '#2ed3c6', '#ff7ad9']
 // サーバーのフォルダを指定しないインスタンスは、アプリのフォルダの中に自分のフォルダを持つ
 // (MinecraftAI/instances/<インスタンス名>/mods)
-const APP_INSTANCES = path.join(__dirname, '..', 'instances')
+const APP_INSTANCES = require('./paths').data('instances')
 const clone = o => JSON.parse(JSON.stringify(o === undefined ? null : o))
 
 class Instances {

@@ -15,7 +15,7 @@ const fs = require('fs')
 const path = require('path')
 const ai = require('./ai')
 
-const DIR = path.join(__dirname, '..', 'blueprints')
+const DIR = require('./paths').data('blueprints')
 const MAX = 256 // 横・奥行き
 const MAX_Y = 384 // 高さ
 const versions = require('./versions')

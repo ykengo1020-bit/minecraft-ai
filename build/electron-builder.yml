@@ -1,0 +1,56 @@
+appId: com.kengostudio.minecraftai
+productName: Minecraft AI
+copyright: Copyright (c) 2026 kengo
+electronVersion: 45.5.0
+npmRebuild: false
+asar: true
+directories:
+  output: dist
+  buildResources: build
+files:
+  - desktop/**
+  - src/**
+  - public/**
+  - blueprints/*.json
+  - package.json
+  - LICENSE
+  - "!**/*.map"
+  - "!**/{test,tests,__tests__,example,examples,docs}/**"
+  - "!node_modules/minecraft-data/minecraft-data/data/bedrock/{0,1,2,3,4,5,6,7,8,9,latest}*/**"
+  - "!node_modules/typescript/**"
+  - "!node_modules/@types/**"
+  - "!node_modules/mineflayer-utils/node_modules/**"
+  - "!**/*.d.ts"
+  - "!**/*.md"
+extraFiles:
+  - from: build/はじめにお読みください.txt
+    to: はじめにお読みください.txt
+  - from: LICENSE
+    to: LICENSE-MinecraftAI.txt
+afterPack: build/afterPack.js
+win:
+  artifactName: MinecraftAI-${version}-win-x64.${ext}
+  icon: desktop/icon.ico
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Minecraft AI
+  installerIcon: desktop/icon.ico
+  uninstallerIcon: desktop/icon.ico
+  installerLanguages: [ja_JP]
+  language: "1041"
+  artifactName: MinecraftAI-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: MinecraftAI-Portable-${version}.${ext}

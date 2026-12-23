@@ -222,7 +222,7 @@ class BotManager extends EventEmitter {
         username: this.botCfg.username,
         auth: cfg.server.auth === 'microsoft' ? 'microsoft' : 'offline',
         version: target.version,
-        profilesFolder: path.join(__dirname, '..', 'auth-cache'),
+        profilesFolder: require('./paths').data('auth-cache'),
         onMsaCode: data => {
           this.log('system', `Microsoftログイン: ${data.verification_uri} を開いてコード「${data.user_code}」を入力してください`)
           this.emit('msaCode', data)

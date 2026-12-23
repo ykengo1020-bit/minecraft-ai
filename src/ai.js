@@ -42,7 +42,7 @@ function waitTurn(provider) {
 // いちばん先に尽きやすい「1日のトークン」は教えてくれないので、このアプリで使った分を数えて目安を出す。
 const fs = require('fs')
 const path = require('path')
-const USAGE_FILE = path.join(__dirname, '..', 'usage.json')
+const USAGE_FILE = require('./paths').data('usage.json')
 // 分かっている無料枠 (1日のトークン・1日の回数)。設定で上書きできる
 const KNOWN_LIMITS = {
   'groq:openai/gpt-oss-120b': { tpd: 200000, rpd: 1000 },

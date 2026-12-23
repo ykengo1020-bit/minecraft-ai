@@ -5,7 +5,18 @@ const path = require('path')
 const fs = require('fs')
 
 const ROOT = path.join(__dirname, '..')
-const STATE_FILE = path.join(ROOT, 'window-state.json')
+
+// 配布版 (exe) のとき、設定やデータを保存する場所を決める (src/paths.js が使う)
+//  ・インストール版 (アンインストーラーがある) → ドキュメント\MinecraftAI
+//  ・ポータブル版・Zip版 → exe の横の「MinecraftAI-data」フォルダ (USBメモリに入れて持ち歩ける)
+if (app.isPackaged && !process.env.MCAI_DATA_DIR) {
+  const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath)
+  const installed = !process.env.PORTABLE_EXECUTABLE_DIR && fs.readdirSync(exeDir).some(f => /^Uninstall .*\.exe$/i.test(f))
+  process.env.MCAI_DATA_DIR = installed ? path.join(app.getPath('documents'), 'MinecraftAI') : path.join(exeDir, 'MinecraftAI-data')
+}
+const DATA_DIR = process.env.MCAI_DATA_DIR || ROOT
+try { fs.mkdirSync(DATA_DIR, { recursive: true }) } catch (_) {}
+const STATE_FILE = path.join(DATA_DIR, 'window-state.json')
 const ICON = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 const BG = '#16181c'
 
@@ -99,8 +110,8 @@ if (!app.requestSingleInstanceLock()) {
 
   async function startServer() {
     process.env.NO_BROWSER = '1'
-    // アプリを新しくしたのにライブラリが古いままなら、start.bat で更新してもらう
-    try {
+    // アプリを新しくしたのにライブラリが古いままなら、start.bat で更新してもらう (ソースから動かすときだけ)
+    if (!app.isPackaged) try {
       const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'src', 'check-deps.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
       if (r.status === 1) {
         const ans = await dialog.showMessageBox(win, {

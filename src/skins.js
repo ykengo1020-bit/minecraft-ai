@@ -7,7 +7,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
-const APP_DIR = path.join(__dirname, '..', 'skins')
+const APP_DIR = require('./paths').data('skins')
 
 function ensure(dir) { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }) }
 

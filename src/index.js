@@ -56,7 +56,7 @@ const server = http.createServer(app)
 const io = new Server(server, { maxHttpBufferSize: 64 * 1024 * 1024 }) // Litematicaの設計図を受け取れるように大きめ
 remote = new Remote({
   app, io, localServer: server, getConfig: () => config, saveConfig: () => persist(config),
-  appDir: path.join(__dirname, '..'), localPort: PORT,
+  appDir: require('./paths').DATA, localPort: PORT,
   log: (type, msg) => { console.log(msg); io.emit('app:notice', { type, msg }) }
 })
 io.use(remote.socketGuard())

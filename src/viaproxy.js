@@ -15,7 +15,7 @@ const URL = `https://github.com/ViaVersion/ViaProxy/releases/download/v${VERSION
 const SHA256 = 'd2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961be660c'
 const ALLOWED_HOSTS = /^(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)$/
 
-const TOOLS = path.join(__dirname, '..', 'tools')
+const TOOLS = require('./paths').data('tools')
 const JAR = path.join(TOOLS, `ViaProxy-${VERSION}.jar`)
 const WORK = path.join(TOOLS, 'viaproxy')
 
