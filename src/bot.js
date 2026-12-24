@@ -13,12 +13,17 @@ const modded = require('./modded')
 const blueprints = require('./blueprints')
 const skins = require('./skins')
 const versions = require('./versions')
+const commands = require('./commands')
+const { parseArgs } = require('./parse')
+const programs = require('./program')
 const viaproxy = require('./viaproxy')
 const { ping } = require('minecraft-protocol')
 
 const BAD_FOODS = ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken', 'suspicious_stew']
 const WEAPON_ORDER = ['netherite_sword', 'diamond_sword', 'netherite_axe', 'diamond_axe', 'iron_sword', 'iron_axe',
   'stone_sword', 'stone_axe', 'golden_sword', 'wooden_sword', 'golden_axe', 'wooden_axe']
+// 遠くから撃ってくる敵
+const RANGED_MOBS = /^(skeleton|stray|bogged|parched|pillager|blaze|witch|piglin|drowned|breeze|evoker|illusioner)$/
 const NEUTRAL_EXCLUDE = ['enderman', 'zombified_piglin', 'piglin']
 
 class BotManager extends EventEmitter {
@@ -46,6 +51,7 @@ class BotManager extends EventEmitter {
     this.logs = []
     this.actions = new Actions(this)
     this.goalRunner = new GoalRunner(this)
+    this.program = new programs.ProgramRunner(this)
     this.lastActivity = Date.now()
     this.autoPicking = false
     this.autoHistory = [] // 自立モードで最近やったこと
@@ -64,6 +70,11 @@ class BotManager extends EventEmitter {
 
   // ================= グループ =================
   get team() { return this.registry && this.registry.team }
+  // このボットに紐づけた場所 (kind: chest / bed / table / furnace)
+  places(kind) {
+    return (this.getConfig().places || []).filter(p => p.kind === kind && (p.all || p.bots.includes(this.id))).map(p => ({ name: p.name, x: p.x, y: p.y, z: p.z }))
+  }
+
   teamBusy() { return !!(this.team && this.team.isBusy(this.id)) }
   myGroup() { return this.team ? this.team.groupOf(this.id) : null }
 
@@ -243,6 +254,23 @@ class BotManager extends EventEmitter {
     bot.loadPlugin(pathfinder)
     bot.loadPlugin(collectBlock)
     bot.loadPlugin(pvp)
+    // ノックバック: mineflayer の不具合の直し。1.21.9 以降は、速さがもう「ブロック/tick」の単位で届くのに、
+    // mineflayer が古い単位 (1/8000) のつもりで小さくしてしまい、殴られても飛ばされない
+    bot.once('login', () => {
+      let lp = false
+      try { lp = bot.registry.version['>=']('1.21.9') } catch (_) {}
+      if (!lp) return
+      bot._client.on('entity_velocity', p => {
+        const e = bot.entities[p.entityId]
+        if (e && p.velocity) e.velocity.set(p.velocity.x, p.velocity.y, p.velocity.z)
+      })
+    })
+    // 壊さないもの (守る範囲・人が置いたブロック) を見はる (src/protect.js)
+    bot.once('login', () => {
+      try { require('./protect').attach(bot, `${cfg.server.host}:${cfg.server.port}`, n => !!(this.registry && this.registry.isManagedName && this.registry.isManagedName(n))) } catch (e) { this.log('error', '守る機能を始められませんでした: ' + e.message) }
+    })
+    // 攻撃されたら覚えておく (遠くから撃たれても、撃ってきた敵に向かう)
+    bot.on('entityHurt', e => { if (e === bot.entity) this.lastHurtAt = Date.now() })
 
     bot.once('spawn', () => {
       this.mcData = require('minecraft-data')(bot.version)
@@ -273,6 +301,25 @@ class BotManager extends EventEmitter {
       if (cfg2.behavior.autoEat && bot.food <= 14) this.eat(false)
     })
     bot.on('death', () => this.onDeath())
+    // 息が少なくなったら、仕事を少し止めて水面に上がる (溺れないように)
+    bot.on('breath', () => {
+      if (this.surfacing || bot.oxygenLevel === undefined || bot.oxygenLevel > 7 || bot.health <= 0) return
+      const head = bot.blockAt(bot.entity.position.offset(0, 1.62, 0))
+      if (!head || !/water|bubble_column|kelp|seagrass/.test(head.name)) return
+      this.surfacing = true
+      this.log('action', '息が苦しいので、水面に上がるよ')
+      try { bot.pathfinder.setGoal(null) } catch (_) {}
+      bot.setControlState('jump', true)
+      const t0 = Date.now()
+      const done = () => { clearInterval(iv); this.surfacing = false; if (this.bot === bot) bot.setControlState('jump', false) }
+      const iv = setInterval(() => {
+        if (this.bot !== bot) return done()
+        const h = bot.blockAt(bot.entity.position.offset(0, 1.62, 0))
+        const out = !h || !/water|bubble_column|kelp|seagrass/.test(h.name)
+        if ((out && bot.oxygenLevel >= 18) || Date.now() - t0 > 8000) done()
+        else bot.setControlState('jump', true)
+      }, 150)
+    })
     // リスポーンすると 'spawn' がもう一度来る
     bot.on('spawn', () => { if (this.deathInfo && !this.recovering) this.afterRespawn() })
     bot.on('kicked', reason => {
@@ -361,8 +408,15 @@ class BotManager extends EventEmitter {
   }
 
   // ================= タスク管理 =================
+  // 今やっていること (画面に出す)。done / total は、何回目か
+  step(text, done, total) {
+    const w = this.work
+    if (w && w.text === text && w.done === done && w.total === total) return
+    this.work = { text, done, total, at: Date.now() }
+  }
   newTask(name) {
     this.taskToken++
+    this.work = null
     this.mode = { name }
     return this.taskToken
   }
@@ -372,6 +426,8 @@ class BotManager extends EventEmitter {
   cancelAll(resetMode = true) {
     this.taskToken++
     this.resumeMode = null
+    this.boxOpen = false
+    this.going = null
     const bot = this.bot
     if (!bot) return
     try { bot.pathfinder.setGoal(null) } catch (_) {}
@@ -485,6 +541,20 @@ class BotManager extends EventEmitter {
   }
 
   // ================= 補助 =================
+  // 敵が見えているか (間にブロックがないか)
+  canSee(e) {
+    const bot = this.bot
+    try {
+      const eye = bot.entity.position.offset(0, bot.entity.height * 0.9, 0)
+      const target = e.position.offset(0, (e.height || 1.8) * 0.8, 0)
+      const dir = target.minus(eye)
+      const dist = dir.norm()
+      if (!dist) return true
+      const hit = bot.world.raycast(eye, dir.normalize(), dist)
+      return !hit
+    } catch (_) { return true }
+  }
+
   isHostile(e) {
     if (!e || e === this.bot.entity) return false
     if (NEUTRAL_EXCLUDE.includes(e.name)) return false
@@ -492,6 +562,7 @@ class BotManager extends EventEmitter {
   }
 
   equipBestWeapon() {
+    if (this.boxOpen || (this.bot && this.bot.currentWindow)) return // チェストを開いている間は持ち替えない
     const bot = this.bot
     for (const name of WEAPON_ORDER) {
       const it = bot.inventory.items().find(i => i.name === name)
@@ -501,7 +572,7 @@ class BotManager extends EventEmitter {
 
   async eat(force) {
     const bot = this.bot
-    if (!bot || this.eating) return false
+    if (!bot || this.eating || this.boxOpen || bot.currentWindow) return false
     if (!force && bot.food > 14) return false
     if (bot.food >= 20) return false
     const foods = this.mcData.foodsByName
@@ -539,7 +610,7 @@ class BotManager extends EventEmitter {
     if (!bot || !bot.entity) return
     const cfg = this.getConfig()
 
-    if (this.botCfg.autonomous && !this.goalRunner.active && !this.aiBusy && !this.autoPicking && !this.teamBusy() &&
+    if (this.botCfg.autonomous && !this.program.running && !this.goalRunner.active && !this.aiBusy && !this.autoPicking && !this.teamBusy() &&
         (this.mode.name === 'idle') && !bot.pvp.target && cfg.ai.provider !== 'none' &&
         Date.now() - this.lastActivity > (Number(cfg.behavior.autoIdleSeconds) || 60) * 1000) {
       this.pickOwnGoal()
@@ -564,10 +635,33 @@ class BotManager extends EventEmitter {
       return
     }
 
+    // 追いかけても届かない敵 (高い所のスケルトンなど) は、20秒であきらめる
+    if (bot.pvp.target && this.fightStart && this.fightStart.id === bot.pvp.target.id && Date.now() - this.fightStart.at > 20000 &&
+        bot.pvp.target.position.distanceTo(bot.entity.position) > 4) {
+      this.lastGiveUp = { id: bot.pvp.target.id, at: Date.now() }
+      this.fightStart = null
+      bot.pvp.stop()
+      this.log('action', '敵に届かないので、あきらめました')
+    }
+
     // 自動で身を守る
-    if (cfg.behavior.autoDefend && !bot.pvp.target && this.mode.name !== 'attack') {
-      const enemy = bot.nearestEntity(e => this.isHostile(e) && e.position.distanceTo(bot.entity.position) < 5)
+    // ・近づいてくる敵: 8マス以内
+    // ・弓などで遠くから撃ってくる敵 (スケルトンなど): 見えていれば defendRange マス (初期16) 以内
+    // ・攻撃されたとき: 20マス以内のいちばん近い敵 (onHurt で覚えておく)
+    if (cfg.behavior.autoDefend && !this.boxOpen && !bot.pvp.target && this.mode.name !== 'attack') {
+      const me = bot.entity.position
+      const far = Math.max(5, Math.min(32, Number(cfg.behavior.defendRange) || 16))
+      const recentlyHit = Date.now() - (this.lastHurtAt || 0) < 4000
+      const enemy = bot.nearestEntity(e => {
+        if (!this.isHostile(e)) return false
+        const d = e.position.distanceTo(me)
+        if (d < Math.min(8, far)) return true
+        if (recentlyHit && d < 20) return true
+        return RANGED_MOBS.test(e.name || '') && d < far && Math.abs(e.position.y - me.y) < 10 && this.canSee(e)
+      })
+      if (enemy && this.lastGiveUp && this.lastGiveUp.id === enemy.id && Date.now() - this.lastGiveUp.at < 15000) return // 届かなかった敵はしばらく追わない
       if (enemy) {
+        this.fightStart = { id: enemy.id, at: Date.now() }
         if (this.mode.name === 'follow') this.resumeMode = { ...this.mode }
         this.equipBestWeapon()
         bot.pvp.attack(enemy)
@@ -639,10 +733,74 @@ class BotManager extends EventEmitter {
   }
 
   // AIなしでも使えるコマンド
+  // 「pos」と書いた所を、!pos1 / !pos2 で覚えた2つの角の座標に置きかえる
+  withCorners(args, username) {
+    const i = args.findIndex(w => /^(pos|pos1pos2|範囲|選んだ範囲|決めた範囲)$/i.test(w))
+    if (i < 0) return args
+    const c = require('./protect').getCorners(this.bot && this.bot._protectKey, username)
+    if (!c[1] || !c[2]) { this.say('先に !pos1 と !pos2 で2つの角を決めてね', false); return null }
+    const out = [...args]
+    out.splice(i, 1, ...c[1].map(String), ...c[2].map(String))
+    return out
+  }
+
+  // 大きな作業は、始める前に聞く (設定の「確認する数」より多いとき)
+  needConfirm(a) {
+    const over = Number(this.getConfig().behavior.confirmOver) || 0
+    if (!over || !['clear', 'fill'].includes(a.type)) return null
+    const c = [a.x1, a.y1, a.z1, a.x2, a.y2, a.z2].map(Number)
+    if (c.some(v => !Number.isFinite(v))) return null
+    const total = (Math.abs(c[3] - c[0]) + 1) * (Math.abs(c[4] - c[1]) + 1) * (Math.abs(c[5] - c[2]) + 1)
+    if (total < over) return null
+    const min = [0, 1, 2].map(i => Math.min(c[i], c[i + 3])), max = [0, 1, 2].map(i => Math.max(c[i], c[i + 3]))
+    const what = a.type === 'clear' ? (a.blocks && a.blocks.length ? `${a.blocks.join('・')}を壊す` : '全部壊す') : `${a.block}で埋める`
+    return `(${min.join(' ')}) 〜 (${max.join(' ')}) の ${total}マスを${what}よ${a.mode === 'command' ? ' (コマンドで一瞬)' : ''}。`
+  }
+
   async handleCommand(username, text) {
-    const [cmd, ...args] = text.split(/\s+/)
+    let [cmd, ...args] = text.split(/\s+/)
     const a = { type: (cmd || '').toLowerCase() }
+    // 座標の代わりに pos と書けば、!pos1 / !pos2 で決めた範囲を使う
+    if (['clear', 'fill', 'torch', 'protect', '守る', 'chop', '伐採'].includes(a.type)) {
+      args = this.withCorners(args, username)
+      if (!args) return
+    }
     switch (a.type) {
+      case 'pos1': case 'pos2': case '角1': case '角2': case 'pos': {
+        const protect = require('./protect')
+        const key = this.bot._protectKey
+        if (a.type === 'pos') {
+          const c = protect.getCorners(key, username)
+          if (!c[1] && !c[2]) return this.say('まだ角を決めていないよ。立っている所で !pos1、もう1つの角で !pos2 と言ってね', false)
+          return this.say(`角1: ${c[1] ? c[1].join(' ') : 'まだ'} / 角2: ${c[2] ? c[2].join(' ') : 'まだ'}${c[1] && c[2] ? ` (${[0, 1, 2].map(i => Math.abs(c[1][i] - c[2][i]) + 1).join('×')}マス)。!clear pos のように使えるよ` : ''}`, false)
+        }
+        const n = /1$/.test(a.type) ? 1 : 2
+        const who = this.bot.players[username] && this.bot.players[username].entity
+        const useBot = /^(bot|ボット)$/i.test(args[0] || '') || !who
+        const nums = args.map(Number).filter(Number.isFinite)
+        const at = nums.length >= 3 ? { x: nums[0], y: nums[1], z: nums[2] } : useBot ? this.bot.entity.position : who.position
+        const c = protect.setCorner(key, username, n, at)
+        const size = c[1] && c[2] ? ` → 範囲 ${[0, 1, 2].map(i => Math.abs(c[1][i] - c[2][i]) + 1).join('×')} (${[0, 1, 2].reduce((m, i) => m * (Math.abs(c[1][i] - c[2][i]) + 1), 1)}マス)。!clear pos / !fill pos 土 / !protect pos 家 のように使えるよ` : `。もう1つの角で !pos${3 - n} と言ってね`
+        return this.say(`角${n}を (${c[n].join(' ')}) にしたよ${nums.length >= 3 ? '' : useBot && !who ? ' (あなたが見えないので、ボットの場所)' : useBot ? ' (ボットの場所)' : ''}${size}`, false)
+      }
+      case 'ok': case 'はい': case 'yes': case 'いいよ': {
+        const p = this.pending
+        this.pending = null
+        this.emitState()
+        if (!p || Date.now() - p.at > 60000) return this.say('確認を待っている作業はないよ', false)
+        return void this.runActions([p.a], username)
+      }
+      case 'no': case 'いいえ': case 'だめ': case 'やめる': {
+        if (!this.pending) return
+        this.pending = null
+        this.emitState()
+        return this.say('やめたよ')
+      }
+      case 'undo': case '戻す': case 'もどす': case '元に戻す': {
+        a.type = 'undo'
+        if (args.some(w => /^(command|cmd|コマンド)$/i.test(w))) a.mode = 'command'
+        break
+      }
       case 'goal': {
         const text = args.join(' ').trim()
         if (!text || ['stop', 'cancel', '中止', 'やめて'].includes(text)) {
@@ -652,6 +810,10 @@ class BotManager extends EventEmitter {
         return
       }
       case 'build': {
+        const kp = args.findIndex(w => /^(keep|人のブロックを残す|人の置いたブロックを残す|人が置いたブロックを残す)$/i.test(w))
+        if (kp >= 0) { args.splice(kp, 1); a.keepPlaced = true }
+        const ko = args.findIndex(w => /^(nokeep|人のブロックも壊す|人のも壊す|全部壊す)$/i.test(w))
+        if (ko >= 0) { args.splice(ko, 1); a.keepPlaced = false }
         const mode = ['command', 'cmd', 'コマンド'].includes((args[args.length - 1] || '').toLowerCase()) ? args.pop() && 'command' : undefined
         a.name = args.join(' ')
         if (mode) a.mode = mode
@@ -666,10 +828,40 @@ class BotManager extends EventEmitter {
         return
       }
       case 'help':
-        return this.say('コマンド: team チーム名 指示, build 設計図名, auto on/off, goal ゴール内容, follow, come, stop, goto x y z, collect ブロック 数, attack 対象, guard, give アイテム 数, drop アイテム 数, equip アイテム, eat, sleep, craft アイテム 数, clear x1 y1 z1 x2 y2 z2, jump, status, inv')
+        for (const line of commands.helpLines(this.getConfig().behavior.commandPrefix || '!', args[0])) {
+          this.say(line, false)
+          await sleep(300) // まとめて送ると、スパムと思われてキックされることがある
+        }
+        return
       case 'stop':
         this.goalRunner.stop()
+        this.program.stop()
         break
+      case 'program': case 'プログラム': {
+        const q = args.join(' ').trim()
+        if (!q) return this.say(`プログラム: ${programs.list().map(p => p.name).join(', ') || 'まだないよ'}`, false)
+        if (/^(stop|やめて|中止)$/.test(q)) { const on = this.program.stop(); if (on) this.cancelAll(); return this.say(on ? 'プログラムを止めたよ' : '今は動いていないよ', false) }
+        const p = programs.find(q)
+        if (!p) return this.say(`「${q}」というプログラムはないよ`, false)
+        try { this.program.start(p, { id: p.id, by: username }); this.say(`「${p.name}」を始めるよ`, false) } catch (e) { this.say(e.message, false) }
+        return
+      }
+      case 'deposit': case 'withdraw': {
+        const p = parseArgs(args, 3)
+        ;[a.x, a.y, a.z] = p.coords
+        // 座標の代わりに、紐づけブロックで付けた名前でもよい
+        // (日本語の名前がブロック名に読みかえられる前の形でも探す)
+        const lower = c => c.name.normalize('NFKC').toLowerCase()
+        const spot = this.places('chest').find(c => c.name && (p.raw.includes(lower(c)) || p.names.includes(lower(c))))
+        if (spot && !p.coords.length) {
+          a.x = spot.x; a.y = spot.y; a.z = spot.z
+          const i = p.raw.indexOf(lower(spot)) >= 0 ? p.raw.indexOf(lower(spot)) : p.names.indexOf(lower(spot))
+          p.names.splice(i, 1); p.raw.splice(i, 1)
+        }
+        if (!p.names.length) return this.say(`使い方: !${a.type} x y z アイテム${a.type === 'withdraw' ? ' 数' : ''}`, false)
+        if (a.type === 'deposit') { a.items = p.names; a.keep = p.nums[0] } else { a.item = p.names[0]; a.count = p.nums[0] }
+        break
+      }
       case 'status': {
         const p = this.bot.entity.position
         return this.say(`体力${Math.round(this.bot.health)}/20 満腹度${this.bot.food}/20 座標(${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)}) 行動:${this.mode.name}`)
@@ -679,17 +871,121 @@ class BotManager extends EventEmitter {
         return this.say(items ? `持ち物: ${items}` : '何も持ってないよ')
       }
       case 'follow': case 'come': case 'look': a.player = args[0] || username; break
-      case 'clear':
-        if (['command', 'cmd', 'コマンド'].includes((args[args.length - 1] || '').toLowerCase())) { args.pop(); a.mode = 'command' }
-        ;[a.x1, a.y1, a.z1, a.x2, a.y2, a.z2] = args.join(' ').split(/[\s,、]+/).filter(Boolean).map(t => t.replace(/^[xyz](?:[12]?[:=])?(?=-?\d)/i, ''))
+      // ここから下は、座標・名前・数・loop などをどの順番で書いてもよい (parse.js)
+      case 'clear': case 'fill': case 'torch': {
+        const p = parseArgs(args, 6)
+        ;[a.x1, a.y1, a.z1, a.x2, a.y2, a.z2] = p.coords
+        if (p.command) a.mode = 'command'
+        if (p.keepPlaced !== undefined) a.keepPlaced = p.keepPlaced
+        if (a.type === 'clear' && p.nums.length) return this.say('座標の数字が多すぎるよ。まちがえて壊さないように、何もしなかったよ (数字は6つ)', false)
+        if (a.type === 'clear') a.blocks = p.names
+        else if (p.names.length > 1) return this.say(`${a.type} に使えるのは1種類だけだよ (${p.names.join(', ')})`, false)
+        if (a.type === 'fill') { a.block = p.names[0]; if (p.half) a.half = p.half }
+        if (a.type === 'torch') { a.interval = p.nums[0]; a.item = p.names[0] }
         break
-      case 'goto': a.x = args[0]; a.y = args[1]; a.z = args[2]; if (args.length === 2) { a.y = undefined; a.z = args[1] } break
-      case 'collect': a.block = args[0]; a.count = args[1]; break
+      }
+      case 'mine': {
+        const p = parseArgs(args, 3)
+        ;[a.x, a.y, a.z] = p.coords
+        a.blocks = p.names
+        a.count = p.nums[0]
+        a.loop = p.loop
+        if (p.keepPlaced !== undefined) a.keepPlaced = p.keepPlaced
+        break
+      }
+      case 'chop': case '伐採': {
+        a.type = 'chop'
+        const p = parseArgs(args, 6)
+        if (p.coords.length) [a.x1, a.y1, a.z1, a.x2, a.y2, a.z2] = p.coords
+        a.kinds = p.names
+        a.count = p.nums[0]
+        a.loop = p.loop
+        a.plant = p.plant
+        if (p.keepPlaced !== undefined) a.keepPlaced = p.keepPlaced
+        break
+      }
+      case 'goto': {
+        const p = parseArgs(args, 3)
+        if (p.coords.length) [a.x, a.y, a.z] = p.coords
+        else if (p.nums.length === 2) [a.x, a.z] = p.nums
+        break
+      }
+      case 'protect': case '守る': case 'unprotect': {
+        // 壊してほしくない範囲を登録する。!protect x1 y1 z1 x2 y2 z2 名前 / !protect 名前 半径 / !protect (一覧) / !protect 消す 名前
+        const protect = require('./protect')
+        const key = this.bot._protectKey
+        if (!key) return this.say('まだ準備中だよ。少し待ってね', false)
+        const first = (args[0] || '').toLowerCase()
+        if (a.type === 'unprotect' || /^(消す|けす|remove|delete|del|off|解除)$/.test(first)) {
+          const name = (a.type === 'unprotect' ? args : args.slice(1)).join('_')
+          if (!name) return this.say('使い方: !protect 消す 名前', false)
+          return this.say(protect.removeZone(key, name) ? `守る範囲「${name}」を消したよ` : `「${name}」という守る範囲はないよ`, false)
+        }
+        if (/^(forget|忘れる|わすれる)$/.test(first) && /人|placed/.test(args[1] || '')) { protect.forgetPlaced(key); return this.say('人が置いたブロックの記録を消したよ', false) }
+        const p = parseArgs(args, 6)
+        const name = p.raw.join('_')
+        if (!args.length || (!p.coords.length && !p.nums.length)) {
+          const l = protect.zones(key)
+          return this.say((l.length ? `守る範囲: ${l.map(z => `${z.name}(${z.min.join(' ')}〜${z.max.join(' ')})`).join(', ')}` : '守る範囲はまだないよ。使い方: !protect x1 y1 z1 x2 y2 z2 名前 / 近くなら !protect 名前 半径') + ` ・人が置いたのを覚えているブロック: ${protect.placedCount(key)}個`, false)
+        }
+        let from, to
+        if (p.coords.length === 6) { from = p.coords.slice(0, 3); to = p.coords.slice(3) }
+        else if (p.nums.length === 1 || (!p.coords.length && p.nums.length)) {
+          const r = Math.max(1, Math.min(64, p.nums[0]))
+          const who = this.bot.players[username] && this.bot.players[username].entity
+          const c = (who ? who.position : this.bot.entity.position).floored()
+          from = [c.x - r, c.y - r, c.z - r]; to = [c.x + r, c.y + r, c.z + r]
+        } else return this.say('座標は6つ (x1 y1 z1 x2 y2 z2)、または半径を1つ書いてね', false)
+        if (!name) return this.say('範囲の名前も書いてね (例: !protect 0 60 0 20 80 20 家)', false)
+        try {
+          const { zone, replaced } = protect.addZone(key, name, from, to, protect.dimOf(this.bot))
+          return this.say(`守る範囲「${zone.name}」を${replaced ? '書きかえた' : '登録した'}よ (${zone.min.join(' ')} 〜 ${zone.max.join(' ')})。この中のブロックは、どの仕事でも壊さないよ`, false)
+        } catch (e) { return this.say(e.message, false) }
+      }
+      case 'chest': case 'チェスト': case 'name': {
+        // 近くのチェストに名前を付ける。名前は !deposit 名前 アイテム のように座標の代わりに使える
+        const name = args.join(' ').normalize('NFKC').replace(/[\s,、]+/g, '_').slice(0, 20)
+        const list = this.places('chest').filter(c => c.name)
+        if (!name) return this.say(list.length ? `名前の付いたチェスト: ${list.map(c => `${c.name}(${c.x} ${c.y} ${c.z})`).join(', ')}` : '使い方: チェストの近くで !chest 名前 (例: !chest 原木用)', false)
+        if (/^-?\d+$/.test(name)) return this.say('名前に数字だけは使えないよ (座標とまちがえるので)', false)
+        const who = this.bot.players[username] && this.bot.players[username].entity
+        const from = who ? who.position : this.bot.entity.position
+        const chest = this.bot.findBlock({ point: from, maxDistance: 6, matching: b => /^(chest|trapped_chest|barrel)$/.test(b.name) })
+        if (!chest) return this.say('近くにチェストが見つからないよ。チェストのそばで言ってね (6マス以内)', false)
+        const p = chest.position
+        const moved = this.registry && this.registry.nameChest ? this.registry.nameChest(this.id, p, name) : false
+        return this.say(`(${p.x}, ${p.y}, ${p.z}) のチェストを「${name}」にしたよ。!deposit ${name} log のように使えるよ${moved ? ' (同じ名前の前のチェストからは名前を外したよ)' : ''}`)
+      }
+      case 'pickup': case 'pick': case '拾う': case '回収': {
+        a.type = 'pickup'
+        const p = parseArgs(args)
+        a.range = p.nums[0]
+        a.items = p.names
+        break
+      }
+      case 'farm': case 'fish': {
+        const p = parseArgs(args)
+        a.loop = p.loop
+        if (a.type === 'fish') a.count = p.nums[0]
+        break
+      }
       case 'attack': a.target = args[0] || 'hostile'; break
       case 'guard': a.player = args[0] === 'here' ? undefined : (args[0] || username); break
-      case 'give': a.player = username; a.item = args[0]; a.count = args[1]; break
-      case 'drop': a.item = args[0]; a.count = args[1]; break
-      case 'equip': case 'craft': a.item = args[0]; a.count = args[1]; break
+      case 'collect': case 'give': case 'drop': case 'equip': case 'craft': {
+        // 「oak_log,dirt 10」のように複数書いたら、順番に全部やる
+        const p = parseArgs(args)
+        const key = a.type === 'collect' ? 'block' : 'item'
+        const list = (p.names.length ? p.names : [undefined]).slice(0, 10).map(n => ({ type: a.type, [key]: n, count: p.nums[0], ...(a.type === 'give' ? { player: username } : {}) }))
+        return void this.runActions(list, username)
+      }
+    }
+    const big = this.needConfirm(a)
+    if (big) {
+      this.pending = { a, at: Date.now(), text: big }
+      this.emitState()
+      setTimeout(() => this.emitState(), 61000)
+      const pre = this.getConfig().behavior.commandPrefix || '!'
+      return this.say(`${big}始めていい？ 「${pre}ok」で始める・「${pre}no」でやめる (1分以内)`)
     }
     this.runActions([a], username)
   }
@@ -702,15 +998,19 @@ class BotManager extends EventEmitter {
     const announce = opts.announce !== undefined ? opts.announce : this.getConfig().behavior.announceResults
     // ゴール実行中に人から命令が来たら、ゴールの行動よりそちらを優先 (stop の場合はゴールも止める)
     if (!opts.fromGoal && list.some(a => a && a.type === 'stop')) this.goalRunner.stop()
+    if (!opts.fromFriend && !opts.fromProgram && !this.recovering && this.registry && this.registry.onTaken) this.registry.onTaken(this.id)
+    // プログラムの途中で人やAIから別の命令が来たら、プログラムは終わりにする
+    if (!opts.fromProgram && !this.recovering && list.some(a => a && a.type !== 'look' && a.type !== 'jump')) this.program.stop('別の命令が来た')
     const id = ++this.runId
     if (list.some(a => a && a.type !== 'look' && a.type !== 'jump')) this.cancelAll(false)
     for (const action of list) {
       if (id !== this.runId || !this.bot) break
       if (!action || !action.type) continue
-      if (action.type === 'clear' && opts.fromGoal) {
-        results.push({ type: 'clear', ok: false, result: 'clear はゴール中は使えない (人が直接頼んだときだけ)' })
+      if (['clear', 'fill', 'torch', 'mine'].includes(action.type) && opts.fromGoal) {
+        results.push({ type: action.type, ok: false, result: action.type + ' はゴール中は使えない (人が直接頼んだときだけ)' })
         continue
       }
+      if (opts.fromGoal) delete action.loop // ゴール中に、終わらない仕事を始めないように
       if (action.type === 'set_goal') {
         try { await this.goalRunner.start(String(action.goal || ''), requester) } catch (e) { this.log('error', e.message) }
         continue
@@ -754,8 +1054,8 @@ class BotManager extends EventEmitter {
     const personality = (this.botCfg.personality || '').trim() || cfg.ai.personality
     const mates = this.registry ? this.registry.otherNames(this.id) : []
     const group = this.myGroup()
-    // ゴール・自立モードでは、AIの判断で範囲を消せないようにする
-    const actionList = ACTION_DOCS.filter(d => !(opts.forGoal && d.type === 'clear')).map(d => {
+    // ゴール・自立モードでは、AIの判断で範囲を消したり埋めたりしないようにする
+    const actionList = ACTION_DOCS.filter(d => !(opts.forGoal && ['clear', 'fill', 'torch', 'mine'].includes(d.type))).map(d => {
       const args = d.args.replace(/^\{\s*/, '').replace(/\s*\}$/, '')
       return `- {"type":"${d.type}"${args ? ', ' + args : ''}} … ${d.desc}`
     }).join('\n') + (group && !opts.forGoal ? `\n- {"type":"team_goal","goal":"内容"} … チーム「${group.name}」のみんなで分担して取り組む (「みんなで」「手分けして」と頼まれたとき)` : '')
@@ -939,6 +1239,9 @@ ${this.toolSummary()}
       configName: this.botCfg.username,
       goal: this.goalRunner.getState(),
       autonomous: !!this.botCfg.autonomous,
+      program: this.program.state(),
+      programEnd: this.program.running ? null : this.program.last,
+      pending: this.pending && Date.now() - this.pending.at < 60000 ? this.pending.text : null,
       group: this.team ? this.team.badge(this.id) : null,
       build: this.buildProgress || null,
       status: this.status,
@@ -953,7 +1256,7 @@ ${this.toolSummary()}
     const p = bot.entity.position
     const slot = s => {
       const it = bot.inventory.slots[s]
-      return it ? { name: it.name, displayName: it.displayName, count: it.count } : null
+      return it ? this.itemView(it) : null
     }
     const inventory = []
     for (let i = 9; i <= 44; i++) inventory.push(slot(i))
@@ -991,6 +1294,12 @@ ${this.toolSummary()}
       entities,
       players: Object.values(bot.players).filter(pl => pl.username !== bot.username).map(pl => ({ name: pl.username, near: !!pl.entity, ping: pl.ping }))
     }
+  }
+
+  // 画面に見せるアイテム。left: 道具の残り (%)
+  itemView(it) {
+    const max = it.maxDurability, used = max ? it.durabilityUsed || 0 : 0
+    return { name: it.name, displayName: it.displayName, count: it.count, ...(used > 0 ? { left: Math.max(1, Math.round((1 - used / max) * 100)) } : {}) }
   }
 
   emitState() {

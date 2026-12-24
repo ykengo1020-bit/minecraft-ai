@@ -47,8 +47,34 @@ function iconHtml(name, size = 'md') {
   if (info === undefined && hasIcons) return `<span class="ico ico-${size} ico-wait"></span>`
   if (!info) return `<span class="ico ico-${size} ico-fallback" style="background:${itemColor(name)}">${esc(abbr(name))}</span>`
   if (info.kind === 'flat') return `<img class="ico ico-${size} ico-flat" src="/tex/${info.src}.png" alt="">`
-  const face = (cls, src) => `<i class="f ${cls}" style="background-image:url(/tex/${src}.png)"></i>`
-  return `<span class="ico ico-${size} ico-cube ${info.tint ? 'tint-' + info.tint : ''} ${info.half ? 'half' : ''}"><span class="cb">${face('top', info.top)}${face('left', info.left)}${face('right', info.right)}</span></span>`
+  const S = size === 'sm' ? 15.6 : 21.6 // 立方体1つ分の大きさ (px)
+  const boxes = (ICON_SHAPES[info.shape] || ICON_SHAPES.cube)
+  const faces = boxes.map(b => boxFaces(b, S, info)).join('')
+  return `<span class="ico ico-${size} ico-cube ico-shape ${info.tint ? 'tint-' + info.tint : ''}"><span class="cb">${faces}</span></span>`
+}
+// アイテムの形: 箱の組み合わせ [x0, y0, z0, x1, y1, z1] (-0.5〜0.5、yが上、zが手前)
+const ICON_SHAPES = {
+  cube: [[-.5, -.5, -.5, .5, .5, .5]],
+  slab: [[-.5, -.5, -.5, .5, 0, .5]],
+  stairs: [[-.5, -.5, -.5, .5, 0, .5], [-.5, 0, -.5, .5, .5, 0]],
+  fence: [[-.5, -.5, -.125, -.25, .5, .125], [.25, -.5, -.125, .5, .5, .125], [-.25, .1, -.0625, .25, .3, .0625], [-.25, -.25, -.0625, .25, -.05, .0625]],
+  gate: [[-.5, -.3, -.0625, -.375, .45, .0625], [.375, -.3, -.0625, .5, .45, .0625], [-.375, .2, -.0625, .375, .35, .0625], [-.375, -.15, -.0625, .375, 0, .0625], [-.0625, -.15, -.0625, .0625, .35, .0625]],
+  wall: [[-.5, -.5, -.19, .5, .32, .19], [-.25, -.5, -.25, .25, .5, .25]],
+  carpet: [[-.5, -.5, -.5, .5, -.4, .5]],
+  plate: [[-.4375, -.5, -.4375, .4375, -.42, .4375]],
+  button: [[-.3125, -.1875, -.1875, .3125, .1875, .1875]],
+  trapdoor: [[-.5, -.5, -.5, .5, -.3125, .5]],
+  thin: [[-.5, -.5, -.5, .5, .25, .5]],
+  inset: [[-.4375, -.5, -.4375, .4375, .375, .4375]],
+  bed: [[-.5, -.5, -.5, .5, .0625, .5]]
+}
+// 箱の見える3面 (上・手前・右) を作る。テクスチャは箱の位置に合わせて切り取る
+function boxFaces([x0, y0, z0, x1, y1, z1], S, info) {
+  const px = v => (v * S).toFixed(2) + 'px'
+  const f = (cls, src, w, h, tf, bx, by) => `<i class="f ${cls}" style="width:${px(w)};height:${px(h)};transform:${tf};background-image:url(/tex/${src}.png);background-size:${S}px ${S}px;background-position:${px(-bx)} ${px(-by)}"></i>`
+  return f('top', info.top, x1 - x0, z1 - z0, `translate3d(${px(x0)},${px(-y1)},${px(z0)}) rotateX(90deg)`, x0 + .5, z0 + .5) +
+    f('left', info.left, x1 - x0, y1 - y0, `translate3d(${px(x0)},${px(-y1)},${px(z1)})`, x0 + .5, .5 - y1) +
+    f('right', info.right, z1 - z0, y1 - y0, `translate3d(${px(x1)},${px(-y1)},${px(z1)}) rotateY(90deg)`, .5 - z1, .5 - y1)
 }
 try { selectedId = localStorage.getItem('mcai.selected') } catch (_) {}
 let providers = {}
@@ -56,7 +82,8 @@ let logFilter = 'all'
 let chatMode = 'instruct'
 const logEntries = []
 
-const MODE_NAMES = {
+const MODE_NAMES = { pickup: 'アイテム回収中',
+  mine: '採掘中', chop: '伐採中', deposit: 'チェストにしまい中', withdraw: 'チェストから取り出し中', torch: '松明を設置中', fill: '設置中', clear: '範囲を壊し中', farm: '畑の世話中', fish: '釣り中',
   idle: '待機中', follow: '追従中', come: '移動中', goto: '移動中', collect: '採集中',
   attack: '戦闘中', guard: '護衛中', give: '受け渡し中', sleep: '就寝中', craft: 'クラフト中'
 }
@@ -163,7 +190,7 @@ socket.on('init', data => {
   selectBot(selectedId)
 })
 function setBots(list) {
-  bots = list.map(b => ({ id: b.id, username: b.username, personality: b.personality, autonomous: !!b.autonomous, skin: !!b.skin }))
+  bots = list.map(b => ({ id: b.id, username: b.username, personality: b.personality, autonomous: !!b.autonomous, limits: b.limits || { chests: [], beds: [] }, skin: !!b.skin }))
   skinVer = Date.now()
   list.forEach(b => { if (b.state) botStates[b.id] = b.state })
 }
@@ -204,6 +231,9 @@ $('#msaClose').addEventListener('click', () => $('#msaModal').classList.add('hid
 function renderState(s) {
   state = s || { status: 'disconnected' }
   const st = state.status
+  // 大きな作業の確認
+  $('#confirmBar').hidden = !state.pending
+  if (state.pending) $('#confirmText').textContent = state.pending + ' 始めていい？'
   renderBotBar()
   if (typeof renderGroupChip === 'function') renderGroupChip(state)
   const btn = $('#connectBtn')
@@ -353,9 +383,9 @@ $('#clearLogBtn').addEventListener('click', () => { $('#log').innerHTML = ''; bo
 $('#clearMemBtn').addEventListener('click', () => { socket.emit('ai:clear', { botId: selectedId }); toast('AIの記憶をリセットしました') })
 
 // ---------------- チャット入力 ----------------
-$$('.seg-btn').forEach(b => b.addEventListener('click', () => {
+$$('.seg-btn[data-mode]').forEach(b => b.addEventListener('click', () => {
   chatMode = b.dataset.mode
-  $$('.seg-btn').forEach(x => x.classList.toggle('active', x === b))
+  $$('.seg-btn[data-mode]').forEach(x => x.classList.toggle('active', x === b))
   $('#chatText').placeholder = chatMode === 'instruct' ? '例: 木を10本集めてきて' : 'ゲーム内チャットにそのまま送ります (/コマンドも可)'
   $('#chatText').focus()
 }))
@@ -435,13 +465,112 @@ $('#autoBtn').addEventListener('click', () => {
   socket.emit('bot:autonomous', { botId: selectedId, on: b.autonomous })
 })
 const target = () => $('#targetPlayer').value || undefined
-$$('.qbtn').forEach(b => b.addEventListener('click', () => {
+$$('.qbtn[data-action]').forEach(b => b.addEventListener('click', () => {
   const t = b.dataset.action
   if (t === 'guard-here') return sendAction({ type: 'guard' })
   if (t === 'guard') return sendAction({ type: 'guard', player: target() || nearestPlayer() })
   if (t === 'attack') return sendAction({ type: 'attack', target: 'hostile' })
+  if (t === 'pickup') return sendAction({ type: 'pickup' })
   sendAction({ type: t, player: target() })
 }))
+$('#confirmOk').addEventListener('click', () => socket.emit('bot:command', { botId: selectedId, text: 'ok' }))
+$('#confirmNo').addEventListener('click', () => socket.emit('bot:command', { botId: selectedId, text: 'no' }))
+
+// ---------------- 自分で作るクイック操作 ----------------
+let quickActions = []
+let qmEdit = null, qmKind = 'cmd', qmIcon = 'play'
+const QM_EXAMPLES = {
+  cmd: [['pickup', 'アイテムを拾う'], ['chop oak 5', 'オークを5本切る'], ['deposit 原木用 log', '原木をしまう'], ['farm loop', '畑をずっと'], ['fish 20', '20回釣る'], ['goto 100 64 200', '座標へ行く'], ['craft torch 16', '松明を作る']],
+  ai: [['家の周りを松明で明るくして', ''], ['鉄を10個集めてきて', ''], ['チェストの中身を整理して', '']]
+}
+function renderQuick() {
+  $('#quickCustom').innerHTML = quickActions.map(q => `<button class="qbtn qbtn-own" type="button" data-qid="${esc(q.id)}" title="${esc(q.kind === 'ai' ? 'AIに頼む: ' : '!')}${esc(q.text)}">${icon(q.icon)}${esc(q.label)}</button>`).join('')
+  $('#quickHint').hidden = !quickActions.length
+}
+function runQuick(q) {
+  if (state.status !== 'connected') return toast('先にボットを接続してください', 'error')
+  if (q.kind === 'ai') socket.emit('bot:instruct', { botId: selectedId, text: q.text })
+  else socket.emit('bot:command', { botId: selectedId, text: q.text })
+  toast(`「${q.label}」を送りました`)
+}
+function openQuick(q) {
+  qmEdit = q ? q.id : null
+  qmKind = q ? q.kind : 'cmd'
+  qmIcon = q ? q.icon : 'play'
+  $('#quickTitle').textContent = q ? 'ボタンを直す' : 'ボタンを作る'
+  $('#qmLabel').value = q ? q.label : ''
+  $('#qmText').value = q ? q.text : ''
+  $('#qmIconSearch').value = ''
+  $('#qmDelete').classList.toggle('hidden', !q)
+  renderQm()
+  $('#quickModal').classList.remove('hidden')
+  setTimeout(() => $('#qmLabel').focus(), 30)
+}
+function renderQm() {
+  $$('#quickForm [data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === qmKind))
+  $('#qmText').placeholder = qmKind === 'ai' ? '例: 家の周りを松明で明るくして' : '例: deposit 原木用 log  (頭の ! はいりません)'
+  $('#qmTextHint').textContent = qmKind === 'ai' ? 'AIに、この文で頼みます (AIの設定が必要です)。' : 'ゲーム内で !〜 と打つのと同じです。どのコマンドがあるかは「コマンド」画面で見られます。'
+  $('#qmExamples').innerHTML = QM_EXAMPLES[qmKind].map(([t, d]) => `<button type="button" class="chip-btn" data-ex="${esc(t)}" title="${esc(d)}">${esc(t)}</button>`).join('')
+  const f = $('#qmIconSearch').value.trim().toLowerCase()
+  const names = Object.keys(ICONS).filter(n => !f || n.includes(f))
+  $('#qmIcons').innerHTML = names.map(n => `<button type="button" role="option" class="qm-ic ${n === qmIcon ? 'on' : ''}" data-ic="${n}" title="${n}" aria-selected="${n === qmIcon}">${icon(n)}</button>`).join('') || '<span class="muted small">見つかりません</span>'
+  $('#qmPreview').innerHTML = `${icon(qmIcon)}${esc($('#qmLabel').value || 'ボタン')}`
+}
+$('#quickAddBtn').addEventListener('click', () => openQuick(null))
+$('#quickCustom').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-qid]')
+  if (!b || b.dataset.longpress) { if (b) delete b.dataset.longpress; return }
+  const q = quickActions.find(x => x.id === b.dataset.qid)
+  if (q) runQuick(q)
+})
+$('#quickCustom').addEventListener('contextmenu', ev => {
+  const b = ev.target.closest('[data-qid]')
+  if (!b) return
+  ev.preventDefault()
+  openQuick(quickActions.find(x => x.id === b.dataset.qid))
+})
+// スマホ: 長押しで直す
+let qmPress = null
+$('#quickCustom').addEventListener('touchstart', ev => {
+  const b = ev.target.closest('[data-qid]')
+  if (!b) return
+  qmPress = setTimeout(() => { b.dataset.longpress = '1'; openQuick(quickActions.find(x => x.id === b.dataset.qid)) }, 600)
+}, { passive: true })
+$('#quickCustom').addEventListener('touchend', () => clearTimeout(qmPress))
+$('#quickCustom').addEventListener('touchmove', () => clearTimeout(qmPress), { passive: true })
+$('#quickForm').addEventListener('click', ev => {
+  const k = ev.target.closest('[data-kind]'); if (k) { qmKind = k.dataset.kind; renderQm(); return }
+  const e = ev.target.closest('[data-ex]'); if (e) { $('#qmText').value = e.dataset.ex; if (!$('#qmLabel').value) $('#qmLabel').value = (e.title || e.dataset.ex).slice(0, 20); renderQm(); return }
+  const i = ev.target.closest('[data-ic]'); if (i) { qmIcon = i.dataset.ic; renderQm() }
+})
+$('#qmIconSearch').addEventListener('input', renderQm)
+$('#qmLabel').addEventListener('input', () => { $('#qmPreview').innerHTML = `${icon(qmIcon)}${esc($('#qmLabel').value || 'ボタン')}` })
+$('#qmCancel').addEventListener('click', () => $('#quickModal').classList.add('hidden'))
+$('#quickModal').addEventListener('click', ev => { if (ev.target.id === 'quickModal') $('#quickModal').classList.add('hidden') })
+function saveQuick(list, msg) {
+  socket.emit('quick:save', { list }, r => {
+    if (!r.ok) return toast(r.error, 'error')
+    quickActions = r.list
+    renderQuick()
+    $('#quickModal').classList.add('hidden')
+    toast(msg)
+  })
+}
+$('#quickForm').addEventListener('submit', ev => {
+  ev.preventDefault()
+  const q = { id: qmEdit || undefined, label: $('#qmLabel').value.trim(), kind: qmKind, icon: qmIcon, text: $('#qmText').value.trim() }
+  if (!q.label || !q.text) return toast('名前と、すること を入れてください', 'error')
+  const list = qmEdit ? quickActions.map(x => x.id === qmEdit ? q : x) : [...quickActions, q]
+  saveQuick(list, qmEdit ? 'ボタンを直しました' : 'ボタンを作りました')
+})
+$('#qmDelete').addEventListener('click', () => {
+  const q = quickActions.find(x => x.id === qmEdit)
+  if (!q || !confirm(`「${q.label}」のボタンを消しますか？`)) return
+  saveQuick(quickActions.filter(x => x.id !== qmEdit), 'ボタンを消しました')
+})
+socket.on('quick', list => { quickActions = list || []; renderQuick() })
+socket.on('init', d => { quickActions = d.quickActions || []; renderQuick() })
+
 function nearestPlayer() {
   const p = (state.entities || []).find(e => e.kind === 'player')
   return p ? p.name : undefined
@@ -468,7 +597,7 @@ function slotHtml(it, ph = '') {
   const icon = iconHtml(it.name, 'md')
   const label = itemLabel(it)
   return `<div class="slot filled" data-name="${esc(it.name)}" data-display="${esc(label)}" data-count="${it.count}">
-    ${icon}${it.count > 1 ? `<span class="slot-count">${it.count}</span>` : ''}
+    ${icon}${it.count > 1 ? `<span class="slot-count">${it.count}</span>` : ''}${it.left ? `<span class="slot-dur ${it.left < 15 ? 'low' : ''}" title="残り${it.left}%"><i style="width:${it.left}%"></i></span>` : ''}
     <span class="slot-name">${esc(label)}</span></div>`
 }
 function renderInventory(s) {
@@ -946,6 +1075,14 @@ function fmtReset(v) {
 }
 let lastUsage = null
 let usageSkew = 0
+let usageSmall = false
+try { usageSmall = localStorage.getItem('mcai.usageSmall') === '1' } catch (_) {}
+$('#usageCard').addEventListener('click', ev => {
+  if (!ev.target.closest('#usageFold')) return
+  usageSmall = !usageSmall
+  try { localStorage.setItem('mcai.usageSmall', usageSmall ? '1' : '0') } catch (_) {}
+  renderUsage()
+})
 function renderUsage(u) {
   if (u) { lastUsage = u; usageSkew = Date.now() - (u.now || Date.now()) }
   u = lastUsage
@@ -988,6 +1125,16 @@ function renderUsage(u) {
       <div class="u-foot">今日 ${e.requestsToday}回・${fmtNum(e.tokensToday)}トークン${e.cachedToday ? `<br>キャッシュで ${fmtNum(e.cachedToday)}トークン節約` : ''}</div>
     </div>`
   }).join('')
-  card.innerHTML = `<div class="u-title">${icon('zap', 'inline')}AIの使用状況</div>${blocks}`
+  // 小さくしているときは1行だけ: 使っているAIと、いちばん少ない残り
+  const a = entries[0], L = a.limits || {}, left = []
+  const add = (rem, lim) => { if (lim && rem !== null && rem !== undefined) left.push(Math.max(0, Math.min(100, rem / lim * 100))) }
+  if (a.tpd) add(a.tpd - a.tokensToday, a.tpd)
+  add(L.reqResetAt && now >= L.reqResetAt && a.provider !== 'groq' ? L.reqLimit : L.reqRemaining, L.reqLimit)
+  if (L.monthTokLimit) add(L.monthTokRemaining, L.monthTokLimit)
+  const pct = left.length ? Math.round(Math.min(...left)) : null, stopped = a.blockedUntil && a.blockedUntil > now
+  const mini = stopped ? `<span class="u-pill bad">あと${dur(a.blockedUntil - now)}</span>` : `<b class="u-mini ${pct !== null && pct < 10 ? 'low' : ''}">${pct !== null ? `残り${pct}%` : `今日 ${a.requestsToday}回`}</b>`
+  card.classList.toggle('small', usageSmall)
+  const html = `<button type="button" class="u-title" id="usageFold" aria-expanded="${!usageSmall}" title="${usageSmall ? '大きくする' : '小さくする'}">${icon('zap', 'inline')}<span>${usageSmall ? 'AI' : 'AIの使用状況'}</span>${usageSmall ? mini : ''}${icon('chevron', usageSmall ? 'flip' : '')}</button>${usageSmall ? '' : blocks}`
+  if (card._html !== html) { const f = document.activeElement && document.activeElement.id === 'usageFold'; card.innerHTML = card._html = html; if (f) $('#usageFold').focus() }
 }
 setInterval(() => { if (lastUsage && !document.hidden) renderUsage() }, 1000)

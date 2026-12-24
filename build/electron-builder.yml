@@ -11,6 +11,7 @@ files:
   - desktop/**
   - src/**
   - public/**
+  - relay/**
   - blueprints/*.json
   - package.json
   - LICENSE

@@ -5,6 +5,10 @@ node_modules/
 config.json
 usage.json
 remote-sessions.json
+friends.json
+relay.json
+relay-build/
+programs.json
 window-state.json
 modded-cache.json
 auth-cache/

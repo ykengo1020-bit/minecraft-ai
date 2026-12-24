@@ -4,10 +4,12 @@ const http = require('http')
 const { exec } = require('child_process')
 const express = require('express')
 const { Server } = require('socket.io')
-const { loadConfig, saveConfig, deepMerge } = require('./config')
+const { loadConfig, saveConfig, deepMerge, cleanPlaces, migratePlaces, cleanQuick } = require('./config')
+const programs = require('./program')
 const { BotManager } = require('./bot')
 const ai = require('./ai')
 const { ACTION_DOCS } = require('./actions')
+const { COMMANDS, COMMAND_CATS } = require('./commands')
 const { GameAssets } = require('./assets')
 const blueprints = require('./blueprints')
 const skins = require('./skins')
@@ -20,6 +22,7 @@ const { ServerManager } = require('./serverproc')
 const servers = new ServerManager()
 const inst = new Instances({ getConfig: () => config, saveConfig: c => saveConfig(c) })
 inst.ensure()
+migratePlaces(config)
 // 保存するときは、今の中身をインスタンスにもしまう
 const versions = require('./versions')
 const viaproxy = require('./viaproxy')
@@ -28,7 +31,12 @@ viaproxy.setJava(() => { const a = inst.active(); return (a && a.javaPath) || 'j
 const persist = c => { inst.snapshot(); saveConfig(c); versions.setCurrent(c.server.version) }
 const app = express()
 app.disable('x-powered-by')
-const PORT = Number(process.env.PORT) || config.gui.port || 3000
+// 画面のポート: ほかのアプリ (3000番はよく使われる) とぶつからない番号にする。
+// それでも使われていたら、空いている番号を自動で探す (アプリの窓は、実際に使えた番号を開く)
+const GUI_PORT = 47530
+if (!process.env.PORT && (!config.gui.port || config.gui.port === 3000)) { config.gui.port = GUI_PORT; try { persist(config) } catch (_) {} }
+const WANT_PORT = Number(process.env.PORT) || config.gui.port || GUI_PORT
+let PORT = WANT_PORT
 // 同じWi-Fiからの操作 (秘密のコードでログイン)
 const { Remote } = require('./remote')
 let remote = null
@@ -37,6 +45,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')))
 
 // アイテム画像と日本語名 (パソコンのMinecraft本体から読む)
 const assets = new GameAssets(() => config)
+require('./blocknames').setLang(assets.lang) // 日本語のブロック名でも指定できるように
 app.get('/tex/:dir/:name.png', (req, res) => {
   const png = assets.texture(req.params.dir + '/' + req.params.name)
   if (!png) return res.status(404).end()
@@ -51,6 +60,8 @@ app.get('/skin/:name.png', (req, res) => {
   if (!require('fs').existsSync(f)) return res.status(404).end()
   res.set('Cache-Control', 'no-cache').sendFile(f)
 })
+// 名前を付けたチェスト (「コマンドを作る」画面で使う)
+app.get('/places.json', (req, res) => res.json((config.places || []).filter(p => p.kind === 'chest' && p.name).map(p => ({ name: p.name, x: p.x, y: p.y, z: p.z }))))
 app.get('/lang.json', (req, res) => res.json({ ...assets.status(), names: assets.lang }))
 const server = http.createServer(app)
 const io = new Server(server, { maxHttpBufferSize: 64 * 1024 * 1024 }) // Litematicaの設計図を受け取れるように大きめ
@@ -66,6 +77,19 @@ blueprints.onChanged(() => io.emit('bp:changed'))
 const bots = new Map() // id -> BotManager
 
 const registry = {
+  // ゲーム内の「!chest 名前」で、チェストに名前を付ける (同じ場所なら名前を付け直す)
+  nameChest(botId, pos, name) {
+    config.places = config.places || []
+    const same = config.places.find(p => p.kind === 'chest' && p.x === pos.x && p.y === pos.y && p.z === pos.z)
+    const dup = config.places.find(p => p.kind === 'chest' && p !== same && p.name && p.name.toLowerCase() === name.toLowerCase())
+    if (dup) dup.name = '' // 同じ名前は1つだけ (前のほうの名前を外す)
+    if (same) { same.name = name; if (!same.all && !same.bots.includes(botId)) same.bots.push(botId) } else config.places.push({ id: 'pl' + Date.now().toString(36), kind: 'chest', name, x: pos.x, y: pos.y, z: pos.z, all: true, bots: [] })
+    config.places = cleanPlaces(config.places)
+    persist(config)
+    io.emit('places', config.places)
+    io.emit('bots', botList())
+    return !!dup
+  },
   isManagedName(name) {
     const n = String(name || '').toLowerCase()
     return [...bots.values()].some(m => m.botCfg.username.toLowerCase() === n || m.name.toLowerCase() === n)
@@ -98,6 +122,17 @@ const team = new GroupCoordinator({
   emit: list => io.emit('groups', list)
 })
 registry.team = team
+const { Friends } = require('./friends')
+const friends = new Friends({ io, bots, getConfig: () => config, log: (type, msg) => { console.log(msg); io.emit('app:notice', { type, msg }) } })
+remote.friends = friends
+friends.names = () => assets.lang
+friends.icons = names => Object.fromEntries(names.map(n => {
+  const i = assets.iconInfo(n), png = p => { const b = p && assets.texture(p); return b ? 'data:image/png;base64,' + Buffer.from(b).toString('base64') : '' }
+  return [n, !i ? null : i.kind === 'flat' ? { kind: 'flat', src: png(i.src) } : { ...i, top: png(i.top), left: png(i.left), right: png(i.right) }]
+}))
+registry.onTaken = id => friends.taken(id)
+const { Relay } = require('./relay')
+const relay = new Relay({ friends, onState: s => io.emit('relay', s), log: (type, msg) => { console.log(msg); io.emit('app:notice', { type, msg }) } })
 
 function addManager(botCfg) {
   const m = new BotManager(() => config, botCfg, registry)
@@ -115,13 +150,21 @@ function addManager(botCfg) {
   return m
 }
 
+// ボットごとの使える場所 (組み立て画面の選択肢)
+function placesOf(id) {
+  const l = k => (config.places || []).filter(p => p.kind === k && (p.all || p.bots.includes(id))).map(p => ({ name: p.name, x: p.x, y: p.y, z: p.z }))
+  return { chests: l('chest'), beds: l('bed') }
+}
+
 function syncBots() {
+  migratePlaces(config)
   // 設定のボット一覧に合わせて増やす・減らす・名前を変える
   const ids = new Set(config.bots.map(b => b.id))
   for (const [id, m] of bots) {
     if (!ids.has(id)) {
       m.disconnect(true)
       m.goalRunner.clear()
+      m.program.stop('')
       bots.delete(id)
     }
   }
@@ -135,7 +178,7 @@ function syncBots() {
 }
 
 function botList() {
-  return config.bots.map(b => ({ id: b.id, username: b.username, personality: b.personality, autonomous: !!b.autonomous, skin: skins.hasSkin(b.username), state: bots.get(b.id)?.getState() }))
+  return config.bots.map(b => ({ id: b.id, username: b.username, personality: b.personality, autonomous: !!b.autonomous, limits: placesOf(b.id), skin: skins.hasSkin(b.username), state: bots.get(b.id)?.getState() }))
 }
 
 function getBot(id) {
@@ -210,7 +253,13 @@ io.on('connection', socket => {
     isRemote: !!socket.data.remote,
     config: publicConfig(),
     providers: ai.PROVIDERS,
+    programs: programs.list(),
+    places: config.places || [],
+    quickActions: config.quickActions || [],
+    friends: friends.state(),
+    relay: relay.state(),
     actions: ACTION_DOCS,
+    commands: { list: COMMANDS, cats: COMMAND_CATS },
     bots: botList(),
     logs: Object.fromEntries([...bots].map(([id, m]) => [id, m.logs.slice(-200)])),
     usage: ai.getUsage(),
@@ -271,6 +320,102 @@ io.on('connection', socket => {
     m.setAutonomous(b.autonomous)
     io.emit('bots', botList())
   }))
+  // ---- 紐づけブロック ----
+  // ---- 自分で作ったクイック操作 ----
+  socket.on('quick:save', (d, cb) => reply(cb, () => {
+    config.quickActions = cleanQuick(d && d.list)
+    persist(config)
+    io.emit('quick', config.quickActions)
+    return { list: config.quickActions }
+  }))
+  // ゲーム内のコマンド (!なしの文) を、ボタンから実行する
+  socket.on('bot:command', d => withBot(d, m => {
+    if (!m.bot) return m.log('error', 'ボットが接続されていません')
+    const text = String((d && d.text) || '').trim().replace(/^[!！]/, '').slice(0, 200)
+    if (!text) return
+    const requester = (config.behavior.owner || '').split(',')[0].trim() || m.nearestPlayerName()
+    m.log('you', `(ボタン) !${text}`, '管理者')
+    m.handleCommand(requester, text)
+  }))
+  // ---- 壊さない範囲 (src/protect.js) ----
+  const protectKey = () => `${config.server.host}:${config.server.port}`
+  const protectView = () => {
+    const protect = require('./protect')
+    const key = protectKey()
+    const pos = [...bots.values()].map(m => { const b = m.bot; return b && b.entity ? { name: b.username, x: Math.floor(b.entity.position.x), y: Math.floor(b.entity.position.y), z: Math.floor(b.entity.position.z), dim: protect.dimOf(b) } : null }).filter(Boolean)
+    const players = []
+    for (const m of bots.values()) {
+      const b = m.bot
+      if (!b || !b.entity) continue
+      for (const pl of Object.values(b.players)) if (pl.entity && !players.some(q => q.name === pl.username) && !pos.some(q => q.name === pl.username)) players.push({ name: pl.username, x: Math.floor(pl.entity.position.x), z: Math.floor(pl.entity.position.z) })
+    }
+    return { server: key, zones: protect.zones(key), placed: protect.placedCount(key), bots: pos, players }
+  }
+  socket.on('protect:list', (_, cb) => reply(cb, () => protectView()))
+  socket.on('protect:add', (d, cb) => reply(cb, () => {
+    const c = (d && d.c || []).map(Number)
+    if (c.length !== 6 || c.some(v => !Number.isFinite(v))) throw new Error('座標を6つ入れてください')
+    require('./protect').addZone(protectKey(), d.name, c.slice(0, 3).map(Math.floor), c.slice(3).map(Math.floor), d.dim || 'overworld')
+    return protectView()
+  }))
+  socket.on('protect:remove', (d, cb) => reply(cb, () => { require('./protect').removeZone(protectKey(), d && d.name); return protectView() }))
+  socket.on('protect:rename', (d, cb) => reply(cb, () => { require('./protect').renameZone(protectKey(), d && d.from, d && d.to); return protectView() }))
+  socket.on('protect:forgetPlaced', (_, cb) => reply(cb, () => { require('./protect').forgetPlaced(protectKey()); return protectView() }))
+  socket.on('places:save', (d, cb) => reply(cb, () => {
+    const list = Array.isArray(d && d.places) ? d.places : []
+    const clean = cleanPlaces(list)
+    if (clean.length !== list.length) throw new Error('座標がまちがっているか、同じ場所が2つあります')
+    config.places = clean
+    persist(config)
+    io.emit('places', config.places)
+    io.emit('bots', botList())
+  }))
+  socket.on('places:scan', (d, cb) => reply(cb, () => {
+    const m = bots.get(d && d.botId)
+    if (!m || !m.bot || !m.bot.entity) throw new Error('ボットを接続してから、チェストなどの近くに立たせてください')
+    return { found: m.actions.nearbyPlaces() }
+  }))
+  socket.on('places:go', (d, cb) => reply(cb, () => {
+    const m = bots.get(d && d.botId), p = (config.places || []).find(x => x.id === (d && d.id))
+    if (!m || !m.bot) throw new Error('ボットが接続されていません')
+    if (!p) throw new Error('その場所はもうありません')
+    m.runActions([{ type: 'goto', x: p.x, y: p.y, z: p.z }], m.nearestPlayerName())
+  }))
+
+  // ---- 友達 ----
+  socket.on('friends:get', (_, cb) => cb && cb(friends.state()))
+  socket.on('friends:enable', async (d, cb) => {
+    if (pcOnly(cb)) return
+    friends.setEnabled(d && d.on)
+    const st = await remote.apply()
+    if (friends.enabled && !st.open) { friends.setEnabled(false); return cb && cb({ ok: false, error: st.error || '入口を開けませんでした' }) }
+    io.emit('remote:state', remote.state())
+    relay.apply()
+    cb && cb({ ok: true })
+  })
+  // 別のWi-Fi (中継役)。置く・オンオフ・リンクの作り直しは、パソコン本体の画面だけ
+  socket.on('relay:setup', (d, cb) => { if (!pcOnly(cb)) reply(cb, () => relay.setup()) })
+  socket.on('relay:set', (d, cb) => { if (!pcOnly(cb)) reply(cb, () => relay.set(!!(d && d.on))) })
+  socket.on('relay:invite', (d, cb) => { if (!pcOnly(cb)) reply(cb, () => relay.newInvite()) })
+  socket.on('friends:pause', (d, cb) => reply(cb, () => friends.pause(d && d.on)))
+  socket.on('friends:decide', (d, cb) => reply(cb, () => friends.decide(String(d && d.id), !!(d && d.ok), d && d.perm)))
+  socket.on('friends:remove', (d, cb) => reply(cb, () => friends.remove(String(d && d.id))))
+  socket.on('friends:answer', (d, cb) => reply(cb, () => friends.answer(String(d && d.id), !!(d && d.ok))))
+
+  // ---- プログラム ----
+  const emitPrograms = () => io.emit('programs', programs.list())
+  socket.on('program:list', (_, cb) => cb && cb(programs.list()))
+  socket.on('program:save', (d, cb) => reply(cb, () => { const p = programs.save(d && d.program, d && d.id); emitPrograms(); return { id: p.id } }))
+  socket.on('program:delete', (d, cb) => reply(cb, () => { programs.remove(d && d.id); emitPrograms() }))
+  socket.on('program:start', (d, cb) => reply(cb, () => {
+    const m = bots.get(d && d.botId)
+    if (!m) throw new Error('ボットが見つかりません')
+    const p = programs.list().find(x => x.id === d.id)
+    if (!p) throw new Error('プログラムが見つかりません')
+    m.program.start(p, { id: p.id, by: config.behavior.owner.split(',')[0].trim() || m.nearestPlayerName() })
+  }))
+  socket.on('program:stop', (d, cb) => reply(cb, () => { const m = bots.get(d && d.botId); if (m && m.program.stop()) m.cancelAll() }))
+
   socket.on('goal:clear', d => withBot(d, m => m.goalRunner.clear()))
 
   // ---- インスタンス ----
@@ -289,11 +434,12 @@ io.on('connection', socket => {
     if (inst.active() && inst.active().id === d.id) return
     // ボットを全員切断して、中身を入れ替える
     for (const g of team.groups) team.stop(g.id, 'インスタンスを切り替えた')
-    for (const m of bots.values()) { try { m.disconnect(true); m.goalRunner.clear() } catch (_) {} }
+    for (const m of bots.values()) { try { m.disconnect(true); m.goalRunner.clear(); m.program.stop('') } catch (_) {} }
     bots.clear()
     const target = inst.switchTo(d.id)
     versions.setCurrent(config.server.version)
     syncBots()
+    io.emit('places', config.places)
     io.emit('config', publicConfig())
     io.emit('groups', team.list())
     emitInstances()
@@ -420,7 +566,9 @@ io.on('connection', socket => {
 
   socket.on('config:save', (newCfg, cb) => {
     try {
+      delete newCfg.places // 紐づけブロックは専用の画面からだけ変える
       delete newCfg.remote // リモートの設定は専用の画面からだけ変える
+      delete newCfg.quickActions // 自分で作ったボタンは専用の画面からだけ変える
       if (newCfg.ai && newCfg.ai.apiKey === '********') newCfg.ai.apiKey = config.ai.apiKey
       if (newCfg.ai) delete newCfg.ai.hasApiKey
       if (newCfg.ai && Array.isArray(newCfg.ai.fallbacks)) {
@@ -489,7 +637,12 @@ io.on('connection', socket => {
 let readyResolve, readyReject
 const ready = new Promise((res, rej) => { readyResolve = res; readyReject = rej })
 const asApp = !!process.versions.electron
-server.listen(PORT, '127.0.0.1', () => {
+let portTries = 0
+server.listen(PORT, '127.0.0.1')
+server.on('listening', () => {
+  PORT = server.address().port
+  remote.localPort = PORT
+  if (PORT !== WANT_PORT) console.log(`ポート${WANT_PORT}はほかのアプリが使っていたので、${PORT}番を使います`)
   const url = `http://localhost:${PORT}`
   console.log('==============================================')
   console.log('  Minecraft AI コントロールパネル起動！')
@@ -497,6 +650,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('  終了するにはこのウィンドウを閉じるか Ctrl+C')
   console.log('==============================================')
   readyResolve(url)
+  relay.apply()
   remote.apply().then(st => { if (st.open) console.log(`  同じWi-Fiから: http://${(st.addresses[0] || {}).address || 'このPCのIP'}:${st.port}`) })
   if (config.gui.openBrowser && !process.env.NO_BROWSER && !asApp) {
     const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open ${url}` : `xdg-open ${url}`
@@ -504,6 +658,12 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 })
 server.on('error', e => {
+  // 使われていたら、となりの番号 → それもだめなら、パソコンに空いている番号を選んでもらう
+  if (e.code === 'EADDRINUSE' && !server.listening && portTries < 21) {
+    portTries++
+    PORT = portTries <= 20 ? WANT_PORT + portTries : 0
+    return setTimeout(() => server.listen(PORT, '127.0.0.1'), 50)
+  }
   readyReject(e)
   if (asApp) return
   if (e.code === 'EADDRINUSE') {
@@ -517,6 +677,7 @@ async function shutdown() {
   for (const m of bots.values()) { try { if (m.status !== 'disconnected') m.disconnect() } catch (_) {} }
   try { await servers.stopAll(30000) } catch (_) {}
   try { viaproxy.stopAll() } catch (_) {}
+  try { relay.close() } catch (_) {}
   try { await remote.close() } catch (_) {}
   try { server.close() } catch (_) {}
 }
@@ -562,7 +723,7 @@ servers.on('ready', i => {
     delay += 4500
   }
 })
-module.exports = { ready, shutdown, port: PORT, serverRunning: () => servers.anyRunning() }
+module.exports = { ready, shutdown, get port() { return PORT }, serverRunning: () => servers.anyRunning() }
 
 const anyBot = () => bots.values().next().value
 process.on('unhandledRejection', e => anyBot()?.log('error', `内部エラー: ${e && e.message ? e.message : e}`))

@@ -104,7 +104,11 @@ class Remote {
     const s = req.socket
     return !(s && s.server === this.localServer)
   }
+  // 自分用 (秘密のコード) の入口が開いているか。友達用だけが開いていることもある
+  ownerOpen() { return !!this.cfg().enabled && this.hasCode() }
+  friendsOpen() { return !!(this.friends && this.friends.enabled) }
   sessionOf(req) {
+    if (!this.ownerOpen()) return null
     const t = parseCookies(req.headers.cookie)[COOKIE]
     if (!t || t.length < 20) return null
     const key = sha(t)
@@ -123,6 +127,17 @@ class Remote {
       if (!this.server || !isPrivate(ip)) return res.status(403).type('txt').send('Forbidden')
       res.set('X-Frame-Options', 'DENY')
       res.set('Referrer-Policy', 'no-referrer')
+      if (this.friendsOpen()) {
+        if (req.path === '/friend' || req.path === '/friend/') return res.redirect('/friend.html')
+        if (req.path === '/friend-join') return this.joinRoute(req, res)
+        // 友達の画面に必要な物だけ。ほかのファイルは見せない
+        if (req.method === 'GET' && /^\/(friend\.html|friend\.js|program-maker\.html|icons\.js|style\.css|logo\.png|favicon\.(png|ico))$/.test(req.path)) { if (req.path === '/program-maker.html') res.set('X-Frame-Options', 'SAMEORIGIN'); return next() }
+      }
+      if (!this.ownerOpen()) {
+        if (req.method === 'GET' && (req.headers.accept || '').includes('text/html')) return res.redirect('/friend.html')
+        return res.status(403).type('txt').send('Forbidden')
+      }
+      if (/^\/(program|command)-maker\.html$/.test(req.path)) res.set('X-Frame-Options', 'SAMEORIGIN') // 画面の中に開くページ
       if (req.path === '/remote-login') return this.loginRoute(req, res)
       if (req.path === '/remote-logout' && req.method === 'POST') {
         const s = this.sessionOf(req)
@@ -136,6 +151,23 @@ class Remote {
       if (req.method === 'GET' && (req.headers.accept || '').includes('text/html')) return res.redirect('/remote-login.html')
       return res.status(401).json({ ok: false, error: 'ログインが必要です' })
     }
+  }
+
+  // 友達の「使いたい」
+  joinRoute(req, res) {
+    if (req.method !== 'POST') return res.redirect('/friend.html')
+    let host = ''
+    try { host = new URL(req.headers.origin).host } catch (_) {}
+    if (host !== req.headers.host) return res.status(403).json({ ok: false, error: 'このページからは申し込めません' })
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy() })
+    req.on('end', () => {
+      let d = null
+      try { d = JSON.parse(body) } catch (_) {}
+      if (!d || typeof d !== 'object') return res.status(400).json({ ok: false, error: '名前を入れてください' })
+      this.friends.join(req, res, d)
+    })
   }
 
   loginRoute(req, res) {
@@ -195,7 +227,9 @@ class Remote {
 
   // ---------- 入口を開く・閉じる ----------
   async apply() {
-    const want = !!this.cfg().enabled && this.hasCode()
+    const want = this.ownerOpen() || this.friendsOpen()
+    // 自分用を切ったら、自分用でつないでいる端末だけ切る
+    if (!this.ownerOpen()) for (const s of this.io.sockets.sockets.values()) if (s.data.remote) s.disconnect(true)
     const port = this.wantedPort()
     if (this.server && (!want || port !== this.port)) await this.close()
     if (want && !this.server) await this.open(port)
@@ -229,6 +263,7 @@ class Remote {
     this.server = null
     // リモートからつないでいる画面は全部切る
     for (const s of this.io.sockets.sockets.values()) if (s.data.remote) s.disconnect(true)
+    if (this.friends) for (const s of this.friends.ns.sockets.values()) s.disconnect(true)
     return new Promise(resolve => {
       srv.close(() => resolve())
       if (srv.closeAllConnections) srv.closeAllConnections()
@@ -278,4 +313,4 @@ function deviceName(ua) {
   return 'ふめいな端末'
 }
 
-module.exports = { Remote, isPrivate, lanAddresses, hashCode, checkCode }
+module.exports = { deviceName, Remote, isPrivate, lanAddresses, hashCode, checkCode }

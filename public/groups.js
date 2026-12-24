@@ -69,12 +69,15 @@ function renderBotsPage() {
         <div class="vital food" title="満腹度"><span style="width:${food}%"></span></div>
       </div>
       <div class="bcard-now">
-        <span class="now-label">いま</span><span class="now-text">${esc(activity(b.id))}</span>
+        <span class="now-label">いま</span><span class="now-text">${st.program ? `プログラム「${esc(st.program.name)}」${st.program.now && st.program.now.stuck ? ' (詰まっています)' : ''}・` : ''}${esc(activity(b.id))}</span>
         ${goal && goal.steps.length ? `<div class="mini-progress"><span style="width:${Math.round(done / goal.steps.length * 100)}%"></span></div>` : ''}
       </div>
       <div class="bcard-actions">
         <button class="btn btn-sm ${st.status === 'disconnected' || !st.status ? 'btn-primary' : ''}" data-conn="${esc(b.id)}">${st.status === 'disconnected' || !st.status ? '接続' : '切断'}</button>
         <button class="btn btn-sm" data-open-bot="${esc(b.id)}">操作する${icon('right', 'inline')}</button>
+      </div>
+      <div class="bcard-actions">
+        <button class="btn btn-sm" data-limits="${esc(b.id)}">紐づけブロック${placeCount(b)}</button>
       </div>
     </article>`
   }).join('') + `<button class="bcard add" id="botCardAdd">${icon('plus')}<span>ボットを追加</span></button>`
@@ -88,6 +91,7 @@ $('#botCards').addEventListener('click', ev => {
     const st = botStates[t.dataset.conn] || {}
     socket.emit(st.status === 'disconnected' || !st.status ? 'bot:connect' : 'bot:disconnect', { botId: t.dataset.conn })
   }
+  if (t.dataset.limits) return goPage('places')
   if (t.dataset.openBot) openBot(t.dataset.openBot)
   if (t.dataset.openGroup) openGroup(t.dataset.openGroup)
   if (t.dataset.botmenu) { ev.stopPropagation(); showBotMenu(t.dataset.botmenu, ev) }

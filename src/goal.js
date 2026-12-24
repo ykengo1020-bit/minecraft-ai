@@ -138,6 +138,7 @@ class GoalRunner {
     const norm = t => String(t).replace(/\s+/g, '').toLowerCase()
     if (this.active && norm(this.goal.text) === norm(text)) return // 同じゴールはやり直さない
     if (this.active) this.stop('新しいゴールに切り替え')
+    if (this.m && this.m.program) this.m.program.stop('ゴールを始めた')
     const token = ++this.token
     this.paused = null
     this.goal = { text, requester, auto: !!opts.auto, group: opts.group || null, steps: [], index: 0, status: 'planning', iter: 0, notes: [], startedAt: Date.now(), idle: 0 }

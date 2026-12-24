@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>Minecraft AI コマンド工房</title>
+<meta name="claude:search" content="Minecraft AIボットのチャットコマンドを、ボタンで選ぶだけで作れるページ。伐採・採掘・設置・釣りなどのコマンドを選び、ブロック、座標、数、くり返しを決めてコピーする。黒い画面に緑のボタン。コマンド一覧、コマンドジェネレーター、早見表。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#16181c;--raised:#26292f;--sunken:#1c1e22;--button:#33363d;--hover:#3d4048;--line:#3a3e45;--text:#b0bac5;--strong:#ecf9fb;--muted:#969ea8;--accent:#1bd96a;--ink:#062e17;--soft:rgba(27,217,106,.14);--red:#ff6b89;--mono:"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 "Inter","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{color:var(--strong);margin:0;line-height:1.3}button,input{font:inherit;color:inherit}
+button{min-height:42px;padding:8px 16px;border:0;border-radius:12px;background:var(--button);color:var(--strong);font-weight:600;cursor:pointer}button:hover{background:var(--hover)}
+button[aria-pressed=true]{background:var(--soft);color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.go{background:var(--accent);color:var(--ink)}.go:hover{background:var(--accent);filter:brightness(1.1)}.go:disabled{opacity:.45;cursor:not-allowed}
+input{min-height:42px;width:100%;padding:8px 12px;background:var(--sunken);border:1px solid transparent;border-radius:8px;color:var(--strong);font-size:16px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}small{font-size:13px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}.embed .app{grid-template-columns:minmax(0,1fr)}.embed .side,.embed h1{display:none}
+.side{border-right:1px solid var(--line);padding:22px 14px}.side>div{position:sticky;top:22px}.brand{padding:0 8px 22px}.brand b{display:block;font-size:17px;font-weight:800;color:var(--strong)}
+.side a{display:block;padding:10px 14px;border-radius:12px;color:var(--text);font-weight:600;text-decoration:none;margin-bottom:4px}.side a:hover{background:var(--raised)}.side a[aria-current]{background:var(--soft);color:var(--accent)}
+.main{padding:24px 28px 60px;max-width:1240px;width:100%}.embed .main{padding:0 0 40px;max-width:none}h1{font-size:26px;font-weight:800;margin-bottom:16px}
+.card{background:var(--raised);border-radius:16px;padding:18px 20px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18)}
+#out{position:sticky;top:0;z-index:5;box-shadow:0 0 0 1px rgba(27,217,106,.45),0 14px 24px rgba(0,0,0,.4)}
+#out .row{display:flex;gap:12px;align-items:center}#cmd{flex:1;font:600 clamp(16px,2vw,21px)/1.45 var(--mono);color:var(--strong);overflow-wrap:anywhere;max-height:5.8em;overflow-y:auto}#out .go{flex:none;min-width:104px}#msg{margin:4px 0 0;font-size:13px;min-height:1.6em}
+#pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px 22px}#pick h3{font-size:13px;color:var(--muted);margin-bottom:6px}#pick section>div{display:flex;flex-wrap:wrap;gap:6px}#pick button{padding:6px 12px;border-radius:10px;font-size:14px}
+#form{scroll-margin-top:120px}#form h2{font-size:20px}#form>p{margin:4px 0 0}
+fieldset{border:0;margin:0;padding:16px 0;border-bottom:1px solid var(--line)}legend{float:left;width:100%;font-weight:700;color:var(--strong);margin-bottom:8px}legend+*{clear:both}
+.xyz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;max-width:560px}.xyz label,.num{display:flex;align-items:center;gap:8px}.num input{width:130px}#paste{max-width:560px;display:block}
+.chips,.opts{display:flex;flex-wrap:wrap;gap:6px}.chips button{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 6px;border-radius:10px}.chips svg{width:28px;height:28px;flex:none}
+.sub{font-size:13px;color:var(--muted);margin:12px 0 6px}.add{display:flex;gap:8px;margin-top:12px;max-width:460px}.add button{flex:none}
+#info{padding-top:14px;font-weight:700;color:var(--strong)}#plan{display:block;max-width:340px;width:100%;margin-top:10px;background:var(--sunken);border-radius:8px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px}.set h2,#all h2{font-size:17px;margin-bottom:10px}
+#hist{list-style:none;margin:0;padding:0}#hist li{display:flex;gap:8px;align-items:center;padding:6px 0}#hist code,#list code{flex:1;font:14px/1.5 var(--mono);color:var(--strong);overflow-wrap:anywhere}.set label{display:block;margin-bottom:12px}
+#q{max-width:420px}#list h3{font-size:15px;margin:22px 0 4px}#list article{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr) auto;gap:4px 18px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}#list p{margin:0;color:var(--strong)}
+@media(max-width:820px){.app{display:block}.side{border:0;padding:10px 14px 0}.side>div{position:static;display:flex;gap:4px;overflow-x:auto}.brand{display:none}.side a{flex:none;margin:0;padding:8px 12px}.main{padding:14px 14px 50px}}
+@media(max-width:640px){#list article{grid-template-columns:minmax(0,1fr) auto}#list article div{grid-column:1}#list article button{grid-column:2;grid-row:1/span 2}#out .go{min-width:78px;padding-inline:10px}.card{padding:14px}}
+</style>
+<div class="app"><nav class="side" aria-label="メニュー"><div><div class="brand"><b>Minecraft AI</b><small>コマンドとプログラムの工房</small></div><a href="index.html" aria-current="page">コマンドを作る</a><a href="program-maker.html">プログラムを組む</a><a href="#all">コマンド一覧</a></div></nav>
+<div class="main"><h1>コマンド工房</h1>
+<div class="card" id="out"><div class="row"><output id="cmd"></output><button class="go" id="copy">コピー</button></div><p id="msg" role="status"></p></div>
+<nav class="card" id="pick" aria-label="コマンドを選ぶ"></nav><section class="card" id="form"></section>
+<div class="card set"><section><h2>最近コピーしたコマンド</h2><ul id="hist"></ul></section><section><h2>打ち方の設定</h2><label for="bot">命令するボットの名前<input id="bot" autocomplete="off" placeholder="空なら全員"></label><label for="prefix">頭につける文字<input id="prefix" maxlength="3" autocomplete="off"></label><small>アプリの設定で頭の文字を変えたときだけ、ここも同じにします。</small></section></div>
+<section class="card" id="all"><h2>コマンド一覧</h2><p>座標・ブロック・数・loop・苗木は、どの順番で書いても大丈夫です。ブロックを複数書くときは、カンマでつなぎます。数を座標より前に書くときだけ「64個」のように書きます。</p><input id="q" type="search" aria-label="コマンドをさがす" placeholder="さがす (例: 掘る、松明、loop)"><div id="list"></div></section></div></div>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+// ブロック: [名前, 日本語, 色, つぶの色]
+const B={
+'石・土':[['stone','石','#8a8a8a','#747474'],['cobblestone','丸石','#7d7d7d','#565656'],['deepslate','深層岩','#4e4e55','#36363c'],['dirt','土','#8a5f3f','#6b4429'],['grass_block','草ブロック','#6fa844','#8a5f3f'],['sand','砂','#e2d3a0','#cdbb80'],['gravel','砂利','#8f8684','#655d5c'],['granite','花崗岩','#a06f5d','#7f5344'],['diorite','閃緑岩','#cfcfd1','#9a9a9d'],['andesite','安山岩','#8b8d8b','#6f716f'],['netherrack','ネザーラック','#7a3230','#561d1c'],['obsidian','黒曜石','#1c1429','#4a3573']],
+'鉱石':[['ore','鉱石ぜんぶ','#8a8a8a','#e0b93a'],['coal_ore','石炭','#8a8a8a','#262626'],['iron_ore','鉄','#8a8a8a','#dba88a'],['copper_ore','銅','#8a8a8a','#d0683f'],['gold_ore','金','#8a8a8a','#f4d03c'],['redstone_ore','レッドストーン','#8a8a8a','#d81e12'],['lapis_ore','ラピス','#8a8a8a','#2450b8'],['diamond_ore','ダイヤ','#8a8a8a','#5fe0dc'],['emerald_ore','エメラルド','#8a8a8a','#1fbf5a']],
+'木・建材':[['log','原木ぜんぶ','#6f5433','#4d3820'],['oak_log','オークの原木','#6f5433','#a88a55'],['leaves','葉っぱぜんぶ','#3f7d2b','#2c5c1d'],['oak_planks','オークの板','#b08d56','#8c6d3e'],['spruce_planks','トウヒの板','#75552f','#5a3f20'],['birch_planks','シラカバの板','#d3c186','#b6a267'],['stone_bricks','石レンガ','#7e7e7e','#5d5d5d'],['bricks','レンガ','#9b5644','#c9a79b'],['glass','ガラス','#d9f0f5','#a8d3de']]}
+const T=[['oak','オーク','#6f5433','#3f7d2b'],['birch','シラカバ','#e6e3da','#6c9a45'],['spruce','トウヒ','#3f2a15','#2f5a3a'],['jungle','ジャングル','#5a4620','#3a9a1c'],['acacia','アカシア','#696258','#7d9c2a'],['dark_oak','ダークオーク','#3a2a16','#2c5c1d'],['cherry','サクラ','#3a2029','#f0a9c8'],['mangrove','マングローブ','#5b3a2c','#4f8f2b']]
+const L=[['torch','松明','#6f5433','#ffce3a'],['soul_torch','魂の松明','#6f5433','#4fd6e0'],['lantern','ランタン','#4a5063','#ffb43a']]
+const I={'よく使う物':[['log','原木ぜんぶ','#6f5433','#4d3820'],['all','道具以外ぜんぶ','#5c636b','#33363d'],['bread','パン','#c98f3a','#9a6620'],['cooked_beef','ステーキ','#7a4027','#b4714b'],['torch','松明','#6f5433','#ffce3a'],['stick','棒','#8c6d3e','#5a3f20'],['cobblestone','丸石','#7d7d7d','#565656'],['dirt','土','#8a5f3f','#6b4429'],['oak_log','オークの原木','#6f5433','#a88a55'],['oak_planks','オークの板','#b08d56','#8c6d3e'],['crafting_table','作業台','#a9743f','#5a3f20'],['chest','チェスト','#a4742f','#3a2a16']],
+'道具':[['iron_pickaxe','鉄のツルハシ','#d8d8d8','#8c6d3e'],['iron_axe','鉄のオノ','#d8d8d8','#8c6d3e'],['iron_sword','鉄の剣','#d8d8d8','#5a3f20'],['stone_pickaxe','石のツルハシ','#8a8a8a','#8c6d3e'],['diamond_pickaxe','ダイヤのツルハシ','#5fe0dc','#8c6d3e'],['fishing_rod','釣りざお','#8c6d3e','#e8e8e8'],['shield','盾','#75552f','#d8d8d8'],['iron_chestplate','鉄の胸当て','#d8d8d8','#a5a5a5']]}
+const M=[['hostile','近くの敵'],['zombie','ゾンビ'],['skeleton','スケルトン'],['spider','クモ'],['creeper','クリーパー'],['cow','ウシ'],['pig','ブタ'],['sheep','ヒツジ'],['chicken','ニワトリ']]
+const G=[['work','仕事'],['move','移動'],['item','アイテム'],['fight','戦う・守る'],['plan','ゴールとチーム'],['info','調べる']]
+// p: 入力欄 / d: 最初に入れておく見本
+const box=['5','63','111','15','63','122']
+const C=[
+{id:'chop',g:'work',n:'伐採',t:'自然に生えた木だけを切る',u:'chop 木の種類 本数',x:'種類を選ばないと全部の木。家や柱の原木は切りません。',p:[['tree'],['num','切る本数','本','5'],['loop'],['plant'],['area'],['keep']],d:{names:['oak'],num:'5',plant:'on'}},
+{id:'mine',g:'work',n:'掘り続ける',t:'丸石製造機など、同じ場所を何度も掘る',u:'mine x y z ブロック 数',x:'座標は丸石ができる場所。ツルハシを先に渡します。',p:[['pos','掘る場所'],['blocks','掘るブロック (選ばないと何でも)'],['num','掘る数','個','64'],['loop'],['keep']],d:{c:['10','64','20'],names:['cobblestone'],num:'64'}},
+{id:'pos1',g:'work',n:'角を決める',t:'立っている所を、範囲の角として覚える',u:'pos1 / pos2',x:'1つ目の角で !pos1、もう1つの角で !pos2 と言います。そのあと座標の代わりに pos と書けば、その範囲を使います (例: !clear pos)。!pos で今の角を言います。',p:[['pickone','どちらの角',[['','角1 (pos1)'],['2','角2 (pos2)']]]],d:{one:''}},
+{id:'undo',g:'work',n:'元に戻す',t:'最後の clear・fill・build を元に戻す',u:'undo',x:'掘った物は置き直し、置いた物は片付けます。置き直す物を持っていないときは、command を付けるとコマンドで戻します (OP権限が必要)。',p:[['fast','コマンドで戻す']]},
+{id:'clear',g:'work',n:'範囲を掘る',t:'2つの角の間を、手で掘って壊す',u:'clear x1 y1 z1 x2 y2 z2 ブロック',x:'まちがえたら !undo で元に戻せます。ブロックを選ぶと、その種類だけを壊します。',p:[['usepos'],['box'],['blocks','壊すブロック (選ばないと全部)'],['keep'],['fast','/fill で一瞬で消す']],d:{c:box,names:['stone','dirt']}},
+{id:'fill',g:'work',n:'範囲を埋める',t:'2つの角の間の空いている所に、手で置く',u:'fill x1 y1 z1 x2 y2 z2 ブロック',x:'ブロックを先に渡します。もとからある物は壊しません。',p:[['usepos'],['box'],['block','置くブロック'],['top','ハーフブロックを上付きで置く'],['fast','/fill で一瞬で埋める']],d:{c:box,names:['stone']}},
+{id:'torch',g:'work',n:'松明を並べる',t:'範囲の床に、同じ間隔で明かりを置く',u:'torch x1 y1 z1 x2 y2 z2 間隔',x:'松明を先に渡します。',p:[['usepos'],['box'],['num','間隔','ブロックごと',''],['light']],d:{c:['0','63','0','30','63','30'],num:'6',names:['torch']}},
+{id:'farm',g:'work',n:'畑の世話',t:'育った作物を収穫して植え直す',u:'farm',x:'小麦・ニンジン・ジャガイモ・ビートルート・ネザーウォート。',p:[['loop']]},
+{id:'fish',g:'work',n:'釣り',t:'近くの水辺で魚を釣る',u:'fish 数',x:'釣りざおが必要です。',p:[['num','釣る回数','回','10'],['loop']],d:{num:'20'}},
+{id:'collect',g:'work',n:'集める',t:'近くのブロックをさがして集める',u:'collect ブロック 数',x:'複数選ぶと、順番に集めます。',p:[['blocks','集めるブロック',1],['num','集める数','個','1']],d:{names:['sand'],num:'10'}},
+{id:'build',g:'work',n:'建てる',t:'設計図の建物を建てる',u:'build 設計図名',x:'名前を書かないと、設計図の一覧を言います。',p:[['text','設計図の名前','例: 小さな家'],['keep'],['fast','コマンドで一瞬で建てる']]},
+{id:'protect',g:'work',n:'壊さない範囲',t:'壊してほしくない範囲に名前を付けて登録する',u:'protect x1 y1 z1 x2 y2 z2 名前',x:'登録した範囲の中は、どの仕事でも壊しません。座標の代わりに半径を1つ書くと、あなたの周りを登録します。名前を書かないと一覧を言います。消すときは !protect 消す 名前。',p:[['usepos'],['box'],['text','範囲の名前','例: 家',1]],d:{c:['0','60','0','20','80','20'],text:'家'}},
+{id:'follow',g:'move',n:'ついてくる',t:'あとをついてくる',u:'follow',p:[['text','だれに (空ならあなた)','プレイヤー名']]},
+{id:'come',g:'move',n:'来て',t:'こっちに来る',u:'come',p:[]},
+{id:'goto',g:'move',n:'座標へ行く',t:'座標へ移動する',u:'goto x y z',p:[['pos','行き先']],d:{c:['100','64','200']}},
+{id:'stop',g:'move',n:'止まって',t:'今やっていることを全部やめる',u:'stop',p:[]},
+{id:'jump',g:'move',n:'ジャンプ',t:'ジャンプする',u:'jump',p:[]},
+{id:'look',g:'move',n:'こっち見て',t:'こっちを見る',u:'look',p:[]},
+{id:'pickup',g:'item',n:'アイテム回収',t:'まわりに落ちているアイテムを拾い集める',u:'pickup 距離 アイテム',x:'種類を選ばないと全部拾います。',p:[['items','拾う物 (選ばないと全部)'],['num','探す距離','マス','16']],d:{names:[],num:'16'}},
+{id:'give',g:'item',n:'ちょうだい',t:'アイテムを渡してもらう',u:'give アイテム 数',p:[['items','もらう物',1],['num','数','個','1']],d:{names:['bread'],num:'3'}},
+{id:'drop',g:'item',n:'捨てる',t:'アイテムを捨てさせる',u:'drop アイテム 数',x:'「all」を足すと、持ち物を全部捨てます。',p:[['items','捨てる物',1],['num','数','個','']],d:{names:['dirt'],num:'64'}},
+{id:'equip',g:'item',n:'持つ・着る',t:'手に持つ、防具を着る',u:'equip アイテム',p:[['items','持つ物',1]],d:{names:['iron_sword']}},
+{id:'craft',g:'item',n:'クラフト',t:'アイテムを作る',u:'craft アイテム 数',p:[['items','作る物',1],['num','数','個','1']],d:{names:['stick'],num:'4'}},
+{id:'deposit',g:'item',n:'チェストにしまう',t:'チェストに物をしまう',u:'deposit x y z アイテム',x:'数を入れると、その数だけ手元に残します。',p:[['pos','チェストの場所'],['items','しまう物',1],['num','手元に残す数','個','0']],d:{c:['10','64','20'],names:['log']}},
+{id:'withdraw',g:'item',n:'チェストから出す',t:'チェストから取り出す',u:'withdraw x y z アイテム 数',p:[['pos','チェストの場所'],['item1','取り出す物',1],['num','数','個','1']],d:{c:['10','64','20'],names:['bread'],num:'5'}},
+{id:'eat',g:'item',n:'食べて',t:'食べ物を食べる',u:'eat',p:[]},
+{id:'sleep',g:'item',n:'寝て',t:'近くのベッドで寝る',u:'sleep',p:[]},
+{id:'attack',g:'fight',n:'攻撃',t:'敵や動物を攻撃する',u:'attack 対象',p:[['pickone','攻撃する相手',M]],d:{one:'hostile'}},
+{id:'guard',g:'fight',n:'守る',t:'あなたか、今いる場所を守る',u:'guard / guard here',p:[['pickone','守るもの',[['','あなた'],['here','今いる場所']]]],d:{one:''}},
+{id:'goal',g:'plan',n:'ゴール',t:'大きな目標を、計画を立ててこなす',u:'goal 内容 / goal stop',p:[['text','目標','例: 鉄のツルハシを作る',1],['end','ゴールを中止する']],d:{text:'鉄のツルハシを作る'}},
+{id:'team',g:'plan',n:'チーム',t:'グループに指示する',u:'team チーム名 内容',x:'グループが1つなら、チーム名は書かなくても大丈夫です。',p:[['who','チーム名','空でもよい'],['text','やってほしいこと','例: 家のまわりを明るくして',1],['end','チームの仕事を中止する']],d:{text:'木を20個集めて'}},
+{id:'program',g:'plan',n:'プログラム',t:'組み立て画面で作ったプログラムを動かす',u:'program 名前 / program stop',x:'名前を書かないと一覧を言います。',p:[['text','プログラムの名前','例: 木こり'],['end','プログラムを止める']],d:{text:'木こり'}},
+{id:'auto',g:'plan',n:'自立モード',t:'自分でやることを決めて動く',u:'auto on / auto off',p:[['pickone','自立モード',[['on','オン'],['off','オフ']]]],d:{one:'on'}},
+{id:'status',g:'info',n:'ようす',t:'体力・満腹度・座標・行動を言う',u:'status',p:[]},
+{id:'inv',g:'info',n:'持ち物',t:'持ち物を言う',u:'inv',p:[]},
+{id:'help',g:'info',n:'使い方',t:'コマンドの一覧や使い方を言う',u:'help コマンド名',p:[['text','くわしく知りたいコマンド','例: fish']]}]
+const by=Object.fromEntries(C.map(c=>[c.id,c])),KEY='mcai-command-maker'
+const fresh=id=>{const d=by[id].d||{};return{c:[...(d.c||Array(6).fill(''))],names:[...(d.names||[])],num:d.num||'',loop:false,plant:d.plant||'on',fast:false,keep:false,usepos:false,area:false,text:d.text||'',who:'',one:d.one??'',end:false}}
+let S={cmd:'chop',v:{},hist:[],bot:'',prefix:'!'}
+const load=d=>{if(!d||typeof d!='object')return;for(const k of['bot','prefix'])if(typeof d[k]=='string')S[k]=d[k];if(by[d.cmd])S.cmd=d.cmd;if(Array.isArray(d.hist))S.hist=d.hist.filter(h=>typeof h=='string').slice(0,8);for(const id in d.v||{})if(by[id])S.v[id]={...fresh(id),...d.v[id]}}
+try{load(JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}window.claude?.hot?.snapshot?.(()=>S)}
+// 名前を付けたチェスト
+const CH=[];fetch('/places.json').then(r=>r.ok?r.json():[]).then(l=>{if(Array.isArray(l)){CH.push(...l.filter(c=>c&&!/\s/.test(c.name)));if(/^(deposit|withdraw)$/.test(S.cmd))form()}}).catch(()=>{})
+const V=()=>S.v[S.cmd]??=fresh(S.cmd)
+const has=(c,t)=>c.p.some(p=>p[0]==t)
+const isNum=s=>/^-?\d+$/.test(String(s).trim())
+const count=(a,b,s)=>Math.floor(Math.abs(b-a)/s)+1
+// コマンドの文を作る。足りない物があれば need に入れる
+function make(id,v){
+ const c=by[id],w=[id];let need=''
+ const coords=n=>{const a=v.c.slice(0,n).map(s=>String(s).trim());if(a.every(isNum))w.push(...a);else{need=need||'座標を整数で入れてください';w.push(...a.map((s,i)=>isNum(s)?s:'xyz'[i%3]+'?'))}}
+ if(id=='pos1')return{text:v.one=='2'?'pos2':'pos1',need}
+ if(has(c,'end')&&v.end)return{text:[id,v.who.trim(),'stop'].filter(Boolean).join(' '),need}
+ if(has(c,'pos')){if(v.place&&/^(deposit|withdraw)$/.test(id))w.push(v.place);else coords(3)}
+ if(has(c,'box')||(has(c,'area')&&v.area)){if(has(c,'usepos')&&v.usepos)w.push('pos');else coords(6)}
+ const names=v.names.filter(n=>!(id=='torch'&&n=='torch')),req=c.p.find(p=>p[0]=='block'||p[0]=='item1'||((p[0]=='blocks'||p[0]=='items')&&p[2]))
+ if(id=='torch'){if(/^[1-9]\d*$/.test(v.num))w.push(v.num);else need=need||'間隔を1以上の数で入れてください'}
+ if(names.length&&c.p.some(p=>/^(tree|blocks?|items|item1|light)$/.test(p[0])))w.push(names.join(','));else if(req)need=need||req[1]+'を選んでください'
+ const lp=has(c,'loop')&&v.loop
+ if(id!='torch'&&has(c,'num')&&!lp&&v.num){if(/^[1-9]\d*$/.test(v.num))w.push(v.num);else need=need||'数は1以上の整数で入れてください'}
+ if(lp)w.push('loop')
+ if(has(c,'plant'))w.push(v.plant=='on'?'苗木あり':'苗木なし')
+ if(has(c,'pickone')&&v.one)w.push(v.one)
+ if(has(c,'who')&&v.who.trim())w.push(v.who.trim())
+ const tx=c.p.find(p=>p[0]=='text');if(tx){const t=v.text.replace(/\s+/g,' ').trim();if(t)w.push(t);else if(tx[3])need=need||tx[1]+'を書いてください'}
+ if(has(c,'top')&&v.top&&names.some(n=>/_slab$|ハーフ/.test(n)))w.push('上付き')
+ if(has(c,'keep')&&v.keep)w.push('人のブロックを残す')
+ if(has(c,'fast')&&v.fast)w.push('command')
+ return{text:w.join(' '),need}}
+const full=t=>(S.prefix.trim()||'!')+(S.bot.trim()?S.bot.trim()+' ':'')+t
+// ドット絵のブロック
+function px(a,b,k){let h=7;for(const ch of k)h=(h*31+ch.charCodeAt(0))>>>0;let r='';for(let i=0;i<36;i++){h=(h*1103515245+12345)>>>0;if((h>>>16)%10<3)r+=`<rect x="${i%6}" y="${i/6|0}" width="1.02" height="1.02" fill="${b}"/>`}return`<svg viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect width="6" height="6" fill="${a}"/>${r}</svg>`}
+const chip=(a,on)=>`<button type="button" data-name="${esc(a[0])}" aria-pressed="${on}">${a[2]?px(a[2],a[3],a[0]):''}${esc(a[1])}</button>`
+const chips=(groups,v)=>{const known=new Set(Object.values(groups).flat().map(a=>a[0])),own=v.names.filter(n=>!known.has(n));return Object.entries(groups).map(([g,l])=>(g?`<p class="sub">${g}</p>`:'')+`<div class="chips">${l.map(a=>chip(a,v.names.includes(a[0]))).join('')}</div>`).join('')+(own.length?`<p class="sub">自分で足した物</p><div class="chips">${own.map(n=>chip([n,n],true)).join('')}</div>`:'')}
+const add=`<div class="add"><input id="own" aria-label="一覧にない物の名前 (日本語か英語)" placeholder="一覧にない物 (例: 苔むした丸石 / mossy_cobblestone)" autocomplete="off" autocapitalize="off"><button type="button" id="ownAdd">足す</button></div>`
+const xyz=(v,o,t)=>`<div class="xyz" role="group" aria-label="${t}">${['X','Y','Z'].map((l,i)=>`<label>${l}<input id="c${o+i}" data-c="${o+i}" inputmode="text" autocomplete="off" value="${esc(v.c[o+i]??'')}"></label>`).join('')}</div>`
+const paste=`<input id="paste" aria-label="F3+Cでコピーした文を貼り付け" placeholder="ゲームで F3+C を押して、ここに貼り付け" autocomplete="off"><small>貼り付けると座標が入ります。`
+const boxes=v=>`<p class="sub">1つ目の角</p>${xyz(v,0,'1つ目の角')}<p class="sub">2つ目の角</p>${xyz(v,3,'2つ目の角')}${paste}1回目は1つ目の角、2回目は2つ目の角に入ります。</small>`
+const tog=(k,on,t)=>`<button type="button" data-t="${k}" aria-pressed="${on}">${t}</button>`
+const F={
+ tree:(p,v)=>['切る木 (選ばないと全部)',chips({'':T},v)],
+ blocks:(p,v)=>[p[1],chips(B,v)+add],block:(p,v)=>[p[1],chips({'石・土':B['石・土'],'木・建材':B['木・建材'].filter(a=>!/^(log|leaves)$/.test(a[0]))},v)+add],
+ items:(p,v)=>[p[1],chips(I,v)+add],item1:(p,v)=>[p[1],chips(I,v)+add],light:(p,v)=>['置く明かり',chips({'':L},v)],
+ num:(p,v)=>[p[1],`<div class="num"><input id="num" inputmode="numeric" autocomplete="off" aria-label="${p[1]}" value="${esc(v.num)}" placeholder="${p[3]}"${v.loop?' disabled':''}>${p[2]}</div><div class="opts" style="margin-top:8px">${(S.cmd=='torch'?[4,6,8,12]:[1,5,10,64,128]).map(n=>`<button type="button" data-n="${n}"${v.loop?' disabled':''}>${n}</button>`).join('')}</div>`],
+ loop:(p,v)=>['くり返し',`<div class="opts">${tog('loop',v.loop,'loop: 止めるまで続ける')}</div>`],
+ plant:(p,v)=>['切ったあとの苗木',`<div class="opts">${tog('on',v.plant=='on','植える')}${tog('off',v.plant!='on','植えない')}</div>`],
+ top:(p,v)=>['ハーフブロック',`<div class="opts">${tog('top',v.top,p[1])}</div><small>ハーフブロックを選んだときだけ使われます。</small>`],
+ usepos:(p,v)=>['範囲の決め方',`<div class="opts">${tog('usepos',v.usepos,'!pos1 と !pos2 で決めた範囲を使う')}</div><small>オンにすると、下の座標の代わりに pos と書きます。</small>`],
+ keep:(p,v)=>['人が置いたブロック',`<div class="opts">${tog('keep',v.keep,'壊さない')}</div><small>オンにすると、人が置いたのを見ていたブロックは壊しません (ボットが近くにいたときに置かれた物だけ覚えています)。</small>`],
+ fast:(p,v)=>['やり方',`<div class="opts">${tog('fast',v.fast,p[1])}</div><small>ボットにOP権限が必要です。</small>`],
+ end:(p,v)=>['中止',`<div class="opts">${tog('end',v.end,p[1])}</div>`],
+ area:(p,v)=>['切る場所',`<div class="opts">${tog('area',v.area,'範囲を決める')}</div>${v.area?boxes(v):'<small>決めないと、ボットの近くの木を切ります。</small>'}`],
+ pos:(p,v)=>[p[1],(/^(deposit|withdraw)$/.test(S.cmd)&&CH.length?`<p class="sub">名前を付けたチェスト</p><div class="chips">${CH.map((c,i)=>`<button type="button" data-chest="${i}" aria-pressed="${v.place==c.name}">${esc(c.name)}</button>`).join('')}</div><p class="sub">または座標</p>`:/^(deposit|withdraw)$/.test(S.cmd)?'<small>ゲームでチェストのそばに立って「!chest 名前」と言うと、ここで名前から選べるようになります。</small>':'')+xyz(v,0,p[1])+paste+'</small>'],box:(p,v)=>['範囲',boxes(v)],
+ text:(p,v)=>[p[1],`<input id="text" data-f="text" aria-label="${p[1]}" value="${esc(v.text)}" placeholder="${p[2]}">`],
+ who:(p,v)=>[p[1],`<input id="who" data-f="who" aria-label="${p[1]}" value="${esc(v.who)}" placeholder="${p[2]}">`],
+ pickone:(p,v)=>[p[1],`<div class="opts">${p[2].map(a=>`<button type="button" data-one="${a[0]}" aria-pressed="${v.one==a[0]}">${a[1]}</button>`).join('')}</div>`]}
+let corner=0
+function form(){const c=by[S.cmd],v=V(),a=document.activeElement,fid=a&&$('form').contains(a)?a.id||(a.dataset.name?`[data-name="${CSS.escape(a.dataset.name)}"]`:a.dataset.t?`[data-t="${a.dataset.t}"]`:a.dataset.n?`[data-n="${a.dataset.n}"]`:''):''
+ $('form').innerHTML=`<h2>${c.n}</h2><p>${c.t}。${c.x||''}</p>`+(c.p.length?c.p.map(p=>{const[t,h]=F[p[0]](p,v);return`<fieldset><legend>${t}</legend><div>${h}</div></fieldset>`}).join(''):'<p style="margin-top:16px">選ぶ物はありません。このままコピーできます。</p>')+`<p id="info"></p><svg id="plan" hidden role="img" aria-label="松明を置く場所を上から見た図"></svg><div class="opts" style="margin-top:14px"><button type="button" id="reset">最初の状態にもどす</button></div>`
+ if(fid){const e=fid[0]=='['?$('form').querySelector(fid):$(fid);e?.focus()}
+ for(const b of $('pick').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.id==S.cmd)
+ out()}
+function out(){const v=V(),r=make(S.cmd,v);$('cmd').textContent=full(r.text);$('copy').disabled=!!r.need;$('msg').textContent=r.need
+ let t='';const pl=$('plan');pl.setAttribute('hidden','')
+ if(/^(clear|fill|torch)$/.test(S.cmd)&&v.c.every(isNum)){const n=v.c.map(Number),d=[0,1,2].map(i=>Math.abs(n[i+3]-n[i])+1),all=d[0]*d[1]*d[2]
+  if(S.cmd=='torch'){const s=+v.num;if(s>=1){const a=count(n[0],n[3],s),b=count(n[2],n[5],s),k=a*b;t=`最大${k}本を使います。`+(k>1024?'1024か所をこえるので、間隔を広くするか範囲を分けてください。':d[1]>65?'高さの差は64までです。':'')
+   if(k<=400&&Math.max(d[0],d[2])<=200){const ox=Math.floor((d[0]-1-(a-1)*s)/2),oz=Math.floor((d[2]-1-(b-1)*s)/2),q=Math.max(d[0],d[2])/22;let h='';for(let i=0;i<a;i++)for(let j=0;j<b;j++)h+=`<rect x="${ox+i*s+.5-q/2}" y="${oz+j*s+.5-q/2}" width="${q}" height="${q}" fill="var(--accent)"/>`;pl.setAttribute('viewBox',`0 0 ${d[0]} ${d[2]}`);pl.style.maxHeight='300px';pl.innerHTML=h;pl.removeAttribute('hidden')}}}
+  else{const lim=v.fast?1000000:10000;t=`${d.join('×')} = ${all.toLocaleString()}マス`+(S.cmd=='fill'&&!v.fast?` (64個のまとまりで約${Math.ceil(all/64)}つ分)`:'')+(all>lim?`。1回に${lim.toLocaleString()}マスまでなので、範囲を分けてください。`:'')}}
+ $('info').textContent=t;save()}
+const hist=()=>{$('hist').innerHTML=S.hist.length?S.hist.map((h,i)=>`<li><code>${esc(h)}</code><button type="button" data-h="${i}">コピー</button></li>`).join(''):'<li>まだありません。コピーすると、ここに残ります。</li>'}
+let timer
+async function copy(t){let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){ok=false;const r=document.createRange();r.selectNodeContents($('cmd'));const s=getSelection();s.removeAllRanges();s.addRange(r)}
+ if(ok){S.hist=[t,...S.hist.filter(h=>h!=t)].slice(0,8);hist();save()}
+ $('msg').textContent=ok?'コピーしました。ゲームのチャットに貼り付けてください。':'コピーできませんでした。文字を選んだので、Ctrl+C でコピーしてください。';clearTimeout(timer);timer=setTimeout(out,3500)}
+function list(){const q=$('q').value.normalize('NFKC').trim().toLowerCase();$('list').innerHTML=G.map(([g,n])=>{const l=C.filter(c=>c.g==g&&(!q||[c.id,c.n,c.t,c.u,c.x,has(c,'loop')?'loop くり返し':''].join(' ').toLowerCase().includes(q)));return l.length?`<h3>${n}</h3>`+l.map(c=>`<article><code>!${c.u}</code><div><p>${c.t}</p><small>例: !${esc(make(c.id,fresh(c.id)).text)}${has(c,'loop')?'。loop を付けると続けます':''}</small></div><button type="button" data-go="${c.id}">作る</button></article>`).join(''):''}).join('')||'<p style="padding-top:20px">合うコマンドがありません。</p>'}
+const pick=id=>{S.cmd=id;corner=0;V();form()}
+$('pick').innerHTML=G.map(([g,n])=>`<section><h3>${n}</h3><div>${C.filter(c=>c.g==g).map(c=>`<button type="button" data-id="${c.id}">${c.n}</button>`).join('')}</div></section>`).join('')
+$('pick').onclick=e=>{const b=e.target.closest('[data-id]');if(b){pick(b.dataset.id);if(innerWidth<=640)$('form').scrollIntoView({block:'start'})}}
+$('list').onclick=e=>{const b=e.target.closest('[data-go]');if(b){pick(b.dataset.go);$('form').scrollIntoView({block:'start'})}}
+const single=()=>by[S.cmd].p.some(p=>p[0]=='block'||p[0]=='light'||p[0]=='item1')
+const addOwn=()=>{const n=$('own').value.normalize('NFKC').toLowerCase().replace(/minecraft:/g,'').split(/[\s,、]+/).filter(Boolean);if(!n.length)return;const v=V();v.names=single()?[n[0]]:[...new Set([...v.names,...n])];form();$('own')?.focus()}
+$('form').onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=V(),d=b.dataset;if(d.chest!==undefined){const c=CH[d.chest];v.place=v.place==c.name?'':c.name;if(v.place)v.c.splice(0,3,String(c.x),String(c.y),String(c.z));form();return}
+ if(b.id=='ownAdd')return addOwn()
+ if(b.id=='reset')S.v[S.cmd]=fresh(S.cmd)
+ else if(d.name)v.names=v.names.includes(d.name)?v.names.filter(n=>n!=d.name):single()?[d.name]:[...v.names,d.name]
+ else if(d.n)v.num=d.n
+ else if('one'in d)v.one=d.one
+ else if(d.t=='on'||d.t=='off')v.plant=d.t
+ else if(d.t)v[d.t]=!v[d.t]
+ form()}
+$('form').onkeydown=e=>{if(e.key=='Enter'&&e.target.id=='own'&&!e.isComposing){e.preventDefault();addOwn()}}
+$('form').oninput=e=>{const t=e.target,v=V();if(t.dataset.c){v.c[t.dataset.c]=t.value.normalize('NFKC').trim();v.place=''}else if(t.id=='num')v.num=t.value.normalize('NFKC').trim();else if(t.dataset.f)v[t.dataset.f]=t.value
+ else if(t.id=='paste'){const m=t.value.match(/@s\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/)||t.value.match(/(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)/);if(!m)return;const two=!has(by[S.cmd],'pos'),o=two?corner*3:0;[1,2,3].forEach(i=>v.c[o+i-1]=String(Math.floor(+m[i])));if(two)corner=1-corner;form();$('paste').focus();$('msg').textContent=$('msg').textContent||(two?(o?'2つ目の角':'1つ目の角')+'に入れました。':'座標を入れました。');return}
+ else return;out()}
+$('hist').onclick=e=>{const b=e.target.closest('[data-h]');if(b)copy(S.hist[b.dataset.h])}
+$('copy').onclick=()=>copy($('cmd').textContent)
+$('q').oninput=list
+for(const k of['bot','prefix'])$(k).oninput=e=>{S[k]=e.target.value.replace(/\s/g,'');out()}
+const start=d=>{load(d);$('bot').value=S.bot;$('prefix').value=S.prefix;hist();list();form()}
+if(location.hash=='#app')document.body.classList.add('embed')
+window.__maker={C,make,fresh}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data)
+}</script></body></html>

@@ -6,7 +6,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const FIELDS = ['server', 'bots', 'groups', 'ai']
+const FIELDS = ['server', 'bots', 'groups', 'ai', 'places']
 const LOADERS = ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge']
 const COLORS = ['#1bd96a', '#4f9cff', '#c78aff', '#ffa347', '#ff496e', '#ffc94a', '#2ed3c6', '#ff7ad9']
 // サーバーのフォルダを指定しないインスタンスは、アプリのフォルダの中に自分のフォルダを持つ
@@ -172,6 +172,7 @@ class Instances {
     if (!target) throw new Error('インスタンスが見つかりません')
     this.snapshot()
     const cfg = this.cfg
+    cfg.places = [] // 前のワールドの場所を持ちこさない
     for (const f of FIELDS) {
       if (target[f] !== undefined && target[f] !== null) cfg[f] = clone(target[f])
     }

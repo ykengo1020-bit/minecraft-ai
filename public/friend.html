@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minecraft AI</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;800&display=swap">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .gate { min-height: 100%; display: grid; place-items: center; padding: 20px; }
+    .gate .card { width: min(440px, 100%); margin: 0; padding: 28px; }
+    .gate img { width: 72px; display: block; margin-bottom: 14px; }
+    .gate h1 { font-size: 24px; margin: 0 0 8px; } .gate .field { margin-top: 14px; } .gate .btn { margin-top: 18px; width: 100%; }
+    .gate-msg { color: var(--red); min-height: 1.6em; margin: 10px 0 0; }
+    .cmd-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--divider); }
+    .cmd-form b { color: var(--text-strong); min-width: 128px; } .cmd-form input { width: 88px; } .cmd-form input.w { width: 170px; flex: 1 1 140px; max-width: 260px; } .cmd-form .btn { margin-left: auto; }
+    .inv-pick { min-height: 60px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--sunken); border-radius: var(--radius); padding: 10px 14px; } .pk-name { flex: 1 1 150px; } .pk-name b { color: var(--text-strong); } .inv-pick input { width: 78px; } .inv-pick .btn { min-height: 38px; }
+    button.slot { border: 0; padding: 0; font: inherit; color: inherit; } .slot.picked { box-shadow: inset 0 0 0 2px #fff; } #offGrid { margin-top: 6px; } .inv-row.slot { cursor: default; }
+    @media (max-width: 760px) { .inv-layout { flex-direction: column; } .inv-side { display: flex; flex-wrap: wrap; gap: 5px; } .inv-side .inv-label { width: 100%; margin-bottom: 0; } .armor-grid { display: contents; } .inv-side .slot { width: 46px; height: 46px; } .inv-grid { gap: 4px; } .inv-main .slot { border-radius: 8px; } .inv-main .slot-name { display: none; } .inv-main .slot .ico { margin: 0; } .inv-main .ico-md { zoom: .72; } .inv-main .slot-count { right: 2px; bottom: 0; font-size: 11px; } .inv-main .slot-dur { left: 4px; right: 4px; bottom: 3px; } }
+    .area-now { margin: 0 0 6px; color: var(--text-strong); font-weight: 600; } .area-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; } .area-row input { width: 84px; }
+    .res { height: min(560px, 60vh); } .res .bad { color: var(--red); } .res .ok { color: var(--text-strong); }
+    .rule { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider); } .rule b { color: var(--text-strong); flex: 0 0 130px; }
+  </style>
+</head>
+<body>
+<div class="gate" id="gate"><div class="card">
+  <img src="logo.png" alt="">
+  <div id="joinBox" class="hidden"><h1>ボットを使いたい</h1><p class="muted">名前を送ると、ボットの持ち主に届きます。許可されると、この画面から使えるようになります。</p>
+    <form id="joinForm"><label class="field"><span>あなたの名前</span><input id="jName" maxlength="20" required autocomplete="off"></label><label class="field"><span>マイクラの名前 <em>「こっちに来て」などに使います</em></span><input id="jMc" maxlength="16" autocomplete="off" autocapitalize="off" placeholder="例: Steve_123"></label><button class="btn btn-primary">使いたいと送る</button></form></div>
+  <div id="waitBox"><h1 id="waitTitle">つないでいます…</h1><p class="muted" id="waitText"></p></div>
+  <p class="gate-msg" id="gateMsg" role="status"></p>
+</div></div>
+
+<div id="main" class="hidden">
+<div class="mobile-bar"><button class="mobile-menu" id="mobileMenu" aria-label="メニューを開く"><i data-icon="menu"></i></button><img src="favicon.png" alt=""><b>Minecraft AI</b><span class="mobile-page" id="mobilePage">ホーム</span></div>
+<div class="nav-scrim" id="navScrim"></div>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><img class="brand-logo" src="logo.png" alt=""><div><div class="brand-title">Minecraft AI</div><div class="brand-sub">友達の画面</div></div></div>
+    <nav class="nav">
+      <button class="nav-item active" data-page="home"><i data-icon="home"></i>ホーム</button>
+      <button class="nav-item" data-page="programs" id="navProg"><i data-icon="target"></i>プログラム</button>
+      <button class="nav-item" data-page="items"><i data-icon="bag"></i>持ち物</button>
+      <button class="nav-item" data-page="rules"><i data-icon="list"></i>できること</button>
+    </nav>
+    <div class="side-status"><div class="status-line"><span class="dot" id="meDot"></span><span id="meName"></span></div><div class="side-server" id="meSub" style="margin-bottom:0"></div></div>
+  </aside>
+  <main class="main">
+    <div class="botbar" id="botBar"></div>
+    <section class="page active" id="page-home"><div class="home-grid">
+      <div class="col-left">
+        <div class="card hero"><div class="hero-avatar" id="avatar">AI</div><div class="hero-info"><div class="hero-name" id="botName"></div><div class="hero-meta"><span class="chip" id="modeChip"></span></div></div><div class="hero-actions"><button class="btn btn-danger" id="stopBtn">止める</button></div></div>
+        <div class="card"><div class="card-title">ステータス</div><div class="bars">
+          <div class="bar-row"><span class="bar-label"><i data-icon="heart"></i>体力</span><div class="pips" id="hpBar"></div><span class="bar-val" id="hpVal">-</span></div>
+          <div class="bar-row"><span class="bar-label"><i data-icon="food"></i>満腹度</span><div class="pips" id="foodBar"></div><span class="bar-val" id="foodVal">-</span></div></div>
+          <div class="stats"><div class="stat"><div class="stat-k">座標</div><div class="stat-v mono" id="posVal">-</div></div><div class="stat"><div class="stat-k">時間</div><div class="stat-v" id="timeVal">-</div></div><div class="stat"><div class="stat-k">持ち物</div><div class="stat-v" id="invVal">-</div></div></div></div>
+        <div class="card"><div class="card-title">クイック操作</div><div class="quick-grid" id="quick"></div><div id="forms"></div></div>
+        <div class="card" id="areaCard"><div class="card-title">ボットが動く範囲</div><p id="areaNow" class="area-now"></p>
+          <div class="area-row" id="areaNear"><span>ボットの周り</span><button type="button" class="btn btn-sm" data-r="16">16マス</button><button type="button" class="btn btn-sm" data-r="32">32マス</button><button type="button" class="btn btn-sm" data-r="64">64マス</button><button type="button" class="btn btn-sm" data-r="128">128マス</button></div>
+          <form class="area-row" id="areaForm"><input name="x1" placeholder="X" aria-label="1つ目の角のX" autocomplete="off"><input name="z1" placeholder="Z" aria-label="1つ目の角のZ" autocomplete="off">〜<input name="x2" placeholder="X" aria-label="2つ目の角のX" autocomplete="off"><input name="z2" placeholder="Z" aria-label="2つ目の角のZ" autocomplete="off"><button class="btn btn-sm btn-primary">この範囲にする</button><button type="button" class="btn btn-sm" id="areaOff">範囲をなくす</button></form>
+          <p class="muted small" style="margin:8px 0 0">2つの角を入れると、その四角の中だけで動きます。高さは関係ありません。変えると、今頼んでいる仕事は止まります。</p></div>
+      </div>
+      <div class="col-right"><div class="card"><div class="card-title">結果</div><div class="log res" id="log" role="log"><div class="muted">頼んだことの結果が、ここに出ます。</div></div></div></div>
+    </div></section>
+    <section class="page" id="page-programs"><div class="page-head"><h1>プログラム</h1><p class="muted" id="progNote"></p></div><iframe id="frame" class="tool-frame" title="プログラムを組み立てる" allow="clipboard-write"></iframe></section>
+    <section class="page" id="page-items"><div class="page-head"><h1>持ち物</h1><p class="muted">選んでいるボットの持ち物です。</p></div><div class="card inv-card"><div class="inv-pick" id="invPick"></div>
+      <div class="inv-layout"><div class="inv-side"><div class="inv-label">防具・オフハンド</div><div class="armor-grid" id="armorGrid"></div><div class="armor-grid" id="offGrid"></div></div>
+      <div class="inv-main"><div class="inv-label">持ち物 <span class="muted small" id="invFree"></span></div><div class="inv-grid" id="invGrid"></div><div class="inv-label">手元 <span class="muted small">緑の枠が、今持っている物</span></div><div class="inv-grid hotbar" id="hotGrid"></div></div></div></div>
+      <div class="card"><div class="card-title">まとめて見る</div><input id="invFind" type="search" placeholder="アイテムをさがす" aria-label="アイテムをさがす" style="width:min(320px,100%);margin-bottom:12px"><div class="inv-list" id="invList"></div></div></section>
+    <section class="page" id="page-rules"><div class="page-head"><h1>できること</h1><p class="muted">持ち主が決めた内容です。変えてほしいときは、持ち主に頼んでください。</p></div><div class="card" id="rules"></div></section>
+  </main>
+</div></div>
+<div class="toasts" id="toasts"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="icons.js"></script>
+<script src="friend.js"></script>
+</body>
+</html>

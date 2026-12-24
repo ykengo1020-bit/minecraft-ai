@@ -39,10 +39,14 @@
       <button class="nav-item" data-page="instances"><i data-icon="box"></i>インスタンス</button>
       <button class="nav-item" data-page="bots"><i data-icon="bot"></i>ボット</button>
       <button class="nav-item" data-page="groups"><i data-icon="users"></i>グループ</button>
+      <button class="nav-item" data-page="places"><i data-icon="pin"></i>紐づけブロック</button>
+      <button class="nav-item" data-page="programs"><i data-icon="target"></i>プログラム</button>
       <button class="nav-item" data-page="inventory"><i data-icon="bag"></i>持ち物</button>
       <button class="nav-item" data-page="blueprints"><i data-icon="layers"></i>設計図</button>
       <button class="nav-item" data-page="settings"><i data-icon="gear"></i>設定</button>
       <button class="nav-item" data-page="remote"><i data-icon="wifi"></i>スマホから操作</button>
+      <button class="nav-item" data-page="friends"><i data-icon="heart"></i>友達<span class="nav-badge hidden" id="friendBadge"></span></button>
+      <button class="nav-item" data-page="commands"><i data-icon="terminal"></i>コマンド</button>
       <button class="nav-item" data-page="features"><i data-icon="list"></i>機能一覧</button>
       <button class="nav-item" data-page="help"><i data-icon="help"></i>使い方</button>
     </nav>
@@ -129,6 +133,10 @@
                 <select id="targetPlayer"><option value="">(近くの人)</option></select>
               </label>
             </div>
+            <div class="confirm-bar" id="confirmBar" hidden role="alert">
+              <span id="confirmText"></span>
+              <span class="confirm-actions"><button type="button" class="btn btn-sm" id="confirmNo">やめる</button><button type="button" class="btn btn-sm btn-primary" id="confirmOk">始める</button></span>
+            </div>
             <div class="quick-grid">
               <button class="qbtn" data-action="follow"><i data-icon="follow"></i>ついてきて</button>
               <button class="qbtn" data-action="come"><i data-icon="pin"></i>こっちに来て</button>
@@ -136,10 +144,16 @@
               <button class="qbtn" data-action="guard"><i data-icon="shield"></i>守って</button>
               <button class="qbtn" data-action="guard-here"><i data-icon="flag"></i>ここを守って</button>
               <button class="qbtn" data-action="attack"><i data-icon="sword"></i>敵を倒して</button>
+              <button class="qbtn" data-action="farm"><i data-icon="sun"></i>畑の世話をして</button>
+              <button class="qbtn" data-action="fish"><i data-icon="food"></i>釣りをして</button>
               <button class="qbtn" data-action="eat"><i data-icon="apple"></i>食べて</button>
               <button class="qbtn" data-action="sleep"><i data-icon="moon"></i>寝て</button>
               <button class="qbtn" data-action="jump"><i data-icon="up"></i>ジャンプ</button>
+              <button class="qbtn" data-action="pickup"><i data-icon="pickup"></i>拾って</button>
+              <span id="quickCustom" class="quick-custom"></span>
+              <button class="qbtn qbtn-add" id="quickAddBtn" type="button" title="ボタンを自分で作る"><i data-icon="plus"></i>ボタンを作る</button>
             </div>
+            <p class="muted small quick-hint" id="quickHint" hidden>自分で作ったボタンは、右クリック (スマホは長押し) で直したり消したりできます。</p>
             <div class="forms">
               <form class="inline-form" id="collectForm">
                 <span class="form-label"><i data-icon="pickaxe"></i>集める</span>
@@ -496,8 +510,12 @@
             <label class="field switch-field"><span>クラフトできないときはコマンドで代わりに作る</span><input type="checkbox" name="behavior.craftByCommand" class="switch"></label>
             <label class="field switch-field"><span>死んだら、やっていたことを途中から続ける</span><input type="checkbox" name="behavior.resumeAfterDeath" class="switch"></label>
             <label class="field switch-field"><span>死んだら、落とした物を拾いに戻る</span><input type="checkbox" name="behavior.retrieveItems" class="switch"></label>
+            <label class="field switch-field"><span>道具がないときは、物が手に入らないブロック (石など) も素手で掘る</span><input type="checkbox" name="behavior.digWithoutDrop" class="switch"></label>
             <label class="field switch-field"><span>お腹が減ったら自動で食べる</span><input type="checkbox" name="behavior.autoEat" class="switch"></label>
             <label class="field switch-field"><span>敵が近づいたら自動で戦う</span><input type="checkbox" name="behavior.autoDefend" class="switch"></label>
+            <label class="field"><span>遠くの敵に気づく距離 <em class="muted">スケルトンなど弓を使う敵 (5〜32マス)</em></span><input type="number" name="behavior.defendRange" min="5" max="32" class="num"></label>
+            <label class="field"><span>大きな作業の前に確認する <em class="muted">これより多いブロックを掘る・埋めるときは「!ok」を待つ (0 で聞かない)</em></span><input type="number" name="behavior.confirmOver" min="0" max="100000" class="num"></label>
+            <label class="field switch-field"><span>人が置いたブロックを、いつも壊さない <em class="muted">(オフでも、コマンドに「人のブロックを残す」を付ければ守ります)</em></span><input type="checkbox" name="behavior.keepPlacedDefault" class="switch"></label>
             <label class="field switch-field"><span>暇なときプレイヤーの方を見る</span><input type="checkbox" name="behavior.lookAtPlayers" class="switch"></label>
             <label class="field switch-field"><span>行動の結果をチャットで報告</span><input type="checkbox" name="behavior.announceResults" class="switch"></label>
           </div>
@@ -507,7 +525,7 @@
           <div class="card-title"><span class="title-ic"><i data-icon="monitor"></i>この画面</span></div>
           <div class="field-grid">
             <label class="field"><span>画面のポート <em class="muted">(再起動で反映)</em></span><input name="gui.port" type="number"></label>
-            <label class="field full"><span>スキンを置くMinecraftのフォルダ <em>(自動で見つからないときだけ。1行に1つ)</em></span><textarea id="skinFoldersInput" rows="2" placeholder="例: C:\Users\(ユーザー名)\AppData\Roaming\.minecraft"></textarea></label>
+            <label class="field full"><span>スキンを置くMinecraftのフォルダ <em>(自動で見つからないときだけ。1行に1つ)</em></span><textarea id="skinFoldersInput" rows="2" placeholder="例: C:\Users\PC_User\AppData\Roaming\.minecraft"></textarea></label>
             <label class="field switch-field"><span>起動時にブラウザを開く</span><input type="checkbox" name="gui.openBrowser" class="switch"></label>
           </div>
         </div>
@@ -577,6 +595,102 @@
       </div>
     </section>
 
+    <!-- ===== 紐づけブロック ===== -->
+    <section class="page" id="page-places">
+      <div class="page-head with-actions">
+        <div>
+          <h1>紐づけブロック</h1>
+          <p class="muted">チェストやベッドの場所を登録して、使っていいボットを決めます。紐づけがあるボットは、その場所だけを使います。登録した物は、紐づけていないボットには使えません。</p>
+        </div>
+        <div class="head-actions"><button class="btn btn-primary" id="placeAdd"><i data-icon="plus"></i>場所を足す</button></div>
+      </div>
+      <div class="card">
+        <div class="card-title">近くからさがす</div>
+        <div class="place-scan"><select id="placeBot" aria-label="さがすボット"></select><button class="btn" id="placeScan"><i data-icon="search"></i>このボットの近く</button></div>
+        <div id="placeFound" class="place-found"></div>
+      </div>
+      <div class="seg" id="placeKinds" role="group" aria-label="種類でしぼる"></div>
+      <div id="placeList"></div>
+      <div class="card prot-card" id="protCard">
+        <div class="card-title"><span class="title-ic"><i data-icon="shield"></i>壊さない範囲</span><span class="muted small" id="protSub"></span></div>
+        <p class="muted small prot-lead">この中のブロックは、どの仕事でも壊しません。ゲームの中で <code>!protect pos 家</code> (<code>!pos1</code> <code>!pos2</code> で角を決めてから) でも登録できます。</p>
+        <div class="prot-wrap">
+          <div class="prot-map-box">
+            <canvas id="protMap" class="prot-map" width="520" height="360" aria-label="上から見た地図。四角が壊さない範囲、丸がボット"></canvas>
+            <div class="prot-legend muted small"><span><i class="lg-zone"></i>壊さない範囲</span><span><i class="lg-bot"></i>ボット</span><span><i class="lg-pl"></i>プレイヤー</span><span>上が北</span></div>
+          </div>
+          <div class="prot-side">
+            <div id="protList" class="prot-list"></div>
+            <form id="protForm" class="prot-form" autocomplete="off">
+              <div class="prot-form-title">範囲を足す</div>
+              <input id="protName" maxlength="24" placeholder="名前 (例: 家)" aria-label="範囲の名前" required>
+              <div class="prot-xyz"><span>角1</span><input data-c="0" placeholder="X" aria-label="角1のX"><input data-c="1" placeholder="Y" aria-label="角1のY"><input data-c="2" placeholder="Z" aria-label="角1のZ"><button type="button" class="btn btn-sm" data-here="0" title="選んでいるボットの場所を入れる">ボットの場所</button></div>
+              <div class="prot-xyz"><span>角2</span><input data-c="3" placeholder="X" aria-label="角2のX"><input data-c="4" placeholder="Y" aria-label="角2のY"><input data-c="5" placeholder="Z" aria-label="角2のZ"><button type="button" class="btn btn-sm" data-here="3" title="選んでいるボットの場所を入れる">ボットの場所</button></div>
+              <div class="prot-form-actions"><button class="btn btn-primary btn-sm">登録する</button></div>
+            </form>
+            <div class="prot-placed muted small"><span id="protPlaced"></span> <button type="button" class="btn btn-sm" id="protForget">記録を消す</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 友達 ===== -->
+    <section class="page" id="page-friends">
+      <div class="page-head with-actions">
+        <div>
+          <h1>友達</h1>
+          <p class="muted">友達が「使いたい」と申し込み、あなたが許可した分だけ、ボットを使えます。</p>
+        </div>
+        <div class="head-actions"><button class="btn btn-danger" id="friendStop"><i data-icon="stop"></i>全員を止める</button></div>
+      </div>
+      <div id="friendAlerts"></div>
+      <div class="remote-grid">
+        <div class="card">
+          <div class="remote-switch">
+            <div><div class="remote-state" id="friendState">オフ</div><div class="muted small" id="friendSub"></div></div>
+            <input type="checkbox" class="switch switch-lg" id="friendEnabled" aria-label="友達の受付をオンにする">
+          </div>
+          <div class="remote-open hidden" id="friendOpen">
+            <div class="remote-qr" id="friendQr" aria-label="友達のスマホで読み取るQRコード"></div>
+            <div class="remote-urls"><div class="muted small">友達に、このアドレスを開いてもらってください</div><div id="friendUrls"></div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="remote-switch">
+            <div><div class="remote-state" id="relayState">別のWi-Fi</div><div class="muted small" id="relaySub"></div></div>
+            <input type="checkbox" class="switch switch-lg" id="relayOn" aria-label="別のWi-Fiからも使えるようにする">
+          </div>
+          <div class="remote-open" id="relayOpen"></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-title">今やっていること</div><div id="friendRuns"></div></div>
+      <div class="card"><div class="card-title">友達の一覧</div><div id="friendList"></div></div>
+      <div class="card"><div class="card-title">記録</div><div id="friendLog" class="friend-log"></div></div>
+    </section>
+
+    <!-- ===== プログラム ===== -->
+    <section class="page" id="page-programs">
+      <div class="page-head">
+        <h1>プログラム</h1>
+        <p class="muted">ブロックを並べて、ボットの仕事を組み立てます。友達が作ったものは「コードで渡す・もらう」から読み込めます。</p>
+      </div>
+      <iframe id="programFrame" class="tool-frame" title="プログラムを組み立てる" allow="clipboard-write"></iframe>
+    </section>
+
+    <!-- ===== コマンド ===== -->
+    <section class="page" id="page-commands">
+      <div class="page-head">
+        <h1>コマンド</h1>
+        <p class="muted">ゲーム内のチャットに打つと、AIなしでも動きます。<code id="cmdOneBot"></code> のように名前を入れると、そのボットだけに命令できます。</p>
+      </div>
+      <div class="feat-tools">
+        <label class="feat-search"><i data-icon="search"></i><input id="cmdSearch" type="search" placeholder="さがす (例: 釣り、掘る、守る)"></label>
+        <button type="button" class="btn btn-primary" id="cmdMaker" aria-expanded="false">コマンドを作る</button>
+      </div>
+      <iframe id="cmdMakerFrame" title="コマンドを作る" hidden allow="clipboard-write"></iframe>
+      <div id="cmdList"></div>
+    </section>
+
     <!-- ===== 機能一覧 ===== -->
     <section class="page" id="page-features">
       <div class="page-head">
@@ -609,24 +723,8 @@
         </div>
         <div class="card">
           <div class="card-title">ゲーム内コマンド (AIなしでも動く)</div>
-          <table class="cmd-table" id="cmdTable">
-            <tr><td><code>!goal 内容</code> / <code>!goal stop</code></td><td>ゴールを設定 / 中止</td></tr>
-            <tr><td><code>!team チーム名 内容</code> / <code>!team チーム名 stop</code></td><td>グループに指示 / 中止 (グループが1つならチーム名は省略できます)</td></tr>
-            <tr><td><code>!auto on</code> / <code>!auto off</code></td><td>自立モードを切り替え</td></tr>
-            <tr><td><code>!follow</code></td><td>ついてくる</td></tr>
-            <tr><td><code>!come</code></td><td>こっちに来る</td></tr>
-            <tr><td><code>!stop</code></td><td>止まる</td></tr>
-            <tr><td><code>!goto x y z</code></td><td>座標へ移動</td></tr>
-            <tr><td><code>!collect oak_log 10</code></td><td>ブロックを集める</td></tr>
-            <tr><td><code>!attack zombie</code></td><td>攻撃する</td></tr>
-            <tr><td><code>!guard</code> / <code>!guard here</code></td><td>あなた / その場所を守る</td></tr>
-            <tr><td><code>!give bread 3</code></td><td>アイテムをもらう</td></tr>
-            <tr><td><code>!drop dirt 64</code></td><td>アイテムを捨てる</td></tr>
-            <tr><td><code>!equip iron_sword</code></td><td>装備する</td></tr>
-            <tr><td><code>!craft stick 4</code></td><td>クラフトする</td></tr>
-            <tr><td><code>!eat</code> / <code>!sleep</code></td><td>食べる / 寝る</td></tr>
-            <tr><td><code>!status</code> / <code>!inv</code></td><td>状態 / 持ち物を言う</td></tr>
-          </table>
+          <p>チャットで <code>!follow</code> や <code>!fish 10</code> のように打つと、AIを使わずにすぐ動きます。ゲームの中では <code>!help</code> でも一覧を見られます。</p>
+          <button type="button" class="btn" id="openCommands">コマンド一覧を開く</button>
         </div>
         <div class="card">
           <div class="card-title">AIができる行動</div>
@@ -699,6 +797,43 @@
   </form>
 </div>
 
+<div class="modal hidden" id="quickModal">
+  <form class="modal-box gm qm" id="quickForm" autocomplete="off">
+    <h2 class="gm-title" id="quickTitle">ボタンを作る</h2>
+    <div class="qm-preview" aria-hidden="true"><span class="qbtn" id="qmPreview"></span></div>
+    <label class="gm-field"><span>ボタンの名前</span><input id="qmLabel" maxlength="20" placeholder="例: 原木をしまって" required></label>
+    <div class="gm-field"><span>押したときにすること</span>
+      <div class="seg qm-kind" role="radiogroup">
+        <button type="button" class="seg-btn active" data-kind="cmd">コマンド (すぐ動く)</button>
+        <button type="button" class="seg-btn" data-kind="ai">AIに頼む</button>
+      </div>
+      <input id="qmText" maxlength="200" required placeholder="例: deposit 原木用 log">
+      <small class="muted" id="qmTextHint"></small>
+      <div class="qm-examples" id="qmExamples"></div>
+    </div>
+    <div class="gm-field"><span>アイコン</span>
+      <input id="qmIconSearch" class="qm-icon-search" placeholder="さがす (例: tree, fish, chest)" aria-label="アイコンをさがす">
+      <div class="qm-icons" id="qmIcons" role="listbox" aria-label="アイコン"></div>
+    </div>
+    <div class="gm-actions">
+      <button type="button" class="btn btn-danger qm-del hidden" id="qmDelete">消す</button>
+      <button type="button" class="btn" id="qmCancel">やめる</button>
+      <button class="btn btn-primary" id="qmSave">保存</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal hidden" id="permModal">
+  <form class="modal-box gm im" id="permForm" autocomplete="off">
+    <h2 class="gm-title" id="permTitle">許可する内容</h2>
+    <div class="limit-body" id="permBody"></div>
+    <div class="gm-actions">
+      <button type="button" class="btn" id="permCancel">やめる</button>
+      <button class="btn btn-primary" id="permOk">許可する</button>
+    </div>
+  </form>
+</div>
+
 <!-- 右クリックメニュー -->
 <div class="ctx hidden" id="ctxMenu" role="menu"></div>
 
@@ -712,5 +847,10 @@
 <script src="vendor/qrcode.js"></script>
 <script src="remote.js"></script>
 <script src="features.js"></script>
+<script src="commands.js"></script>
+<script src="programs.js"></script>
+<script src="places.js"></script>
+<script src="protect-ui.js"></script>
+<script src="friends.js"></script>
 </body>
 </html>
